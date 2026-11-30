@@ -344,10 +344,21 @@ function jar(x, y, z, h = .4) { C(M.clear, .14, .14, h, x, y, z, 20); C(M.black,
 function deskLamp(x, y, z, rot = 0) { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rot; cur.add(g);
   C(M.black, .2, .22, .05, 0, 0, 0, 24, g); rodM(V(0, .05, 0), V(.12, 1.25, -.05), .022, M.black, g); rodM(V(.12, 1.25, -.05), V(.75, 1.5, .25), .022, M.black, g);
   const sh = mesh(new THREE.ConeGeometry(.2, .32, 24, 1, true), STD({ color: 0x1d1d1d, roughness: .4, side: THREE.DoubleSide })); sh.position.set(.8, 1.4, .3); sh.rotation.z = .5; g.add(sh); return g; }
-function plyChair(x, z, rot = 0) { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; cur.add(g);   // backrest on local +Z
-  for (const [a, b] of [[-.62, -.55], [.55, -.55], [-.62, .5], [.55, .5]]) P(a, a + .07, 0, 1.5, b, b + .07, g);
-  P(-.66, .66, 1.5, 1.56, -.6, .6, g); P(-.66, .66, 1.85, 2.75, .52, .58, g); P(-.62, -.55, 1.5, 2.75, .5, .57, g); P(.55, .62, 1.5, 2.75, .5, .57, g);
-  P(-.6, .6, .45, .5, -.55, .55, g); SEATS.push({ g, y: 1.56 }); return g; }
+const SWAP_CHAIRS = [];   // desk + sewing chairs: plywood or black office chair (Chairs row)
+function plyChair(x, z, rot = 0, swap = false) { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; cur.add(g);   // backrest on local +Z
+  const pg = new THREE.Group(); g.add(pg);
+  for (const [a, b] of [[-.62, -.55], [.55, -.55], [-.62, .5], [.55, .5]]) P(a, a + .07, 0, 1.5, b, b + .07, pg);
+  P(-.66, .66, 1.5, 1.56, -.6, .6, pg); P(-.66, .66, 1.85, 2.75, .52, .58, pg); P(-.62, -.55, 1.5, 2.75, .5, .57, pg); P(.55, .62, 1.5, 2.75, .5, .57, pg);
+  P(-.6, .6, .45, .5, -.55, .55, pg); if (swap) SWAP_CHAIRS.push({ ply: pg, office: officeChair(g) }); SEATS.push({ g, y: 1.56 }); return g; }
+function officeChair(parent) { const g = new THREE.Group(); parent.add(g); const blk = STD({ color: 0x17181a, roughness: .55 }), mesh_ = STD({ color: 0x222326, roughness: .8 }), chrome = STD({ color: 0x2b2c2f, metalness: .6, roughness: .35 });
+  for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5; rodM(V(0, .22, 0), V(Math.sin(a) * .95, .13, Math.cos(a) * .95), .04, blk, g); const w = mesh(new THREE.SphereGeometry(.075, 12, 8), blk); w.position.set(Math.sin(a) * .95, .075, Math.cos(a) * .95); g.add(w); }   // 5-star base + casters
+  C(chrome, .045, .045, 1.15, 0, .2, 0, 12, g); C(blk, .09, .07, .25, 0, .2, 0, 14, g);   // gas lift
+  B(blk, -.35, .35, 1.3, 1.38, -.35, .35, g); RB(blk, -.8, .8, 1.36, 1.62, -.75, .72, .1, g);   // seat pan + cushion
+  rodM(V(0, 1.45, .55), V(0, 2.0, .9), .06, blk, g);   // spine to the backrest
+  const bk = new THREE.Group(); bk.position.set(0, 1.9, .9); bk.rotation.x = -.12; g.add(bk); RB(blk, -.75, .75, 0, 1.45, -.06, .06, .12, bk); RB(mesh_, -.66, .66, .1, 1.36, -.075, -.05, .08, bk);   // backrest, mesh panel
+  RB(blk, -.38, .38, 1.5, 1.78, -.05, .07, .06, bk);   // headrest-ish top roll
+  for (const sx of [-1, 1]) { rodM(V(sx * .74, 1.45, .1), V(sx * .8, 2.12, .1), .035, blk, g); RB(blk, sx * .8 - .1, sx * .8 + .1, 2.1, 2.17, -.35, .4, .03, g); }   // armrests
+  return g; }
 function stool(x, z, h = 1.5) { const g = new THREE.Group(); g.position.set(x, 0, z); cur.add(g);
   C(M.ply, .5, .5, .07, 0, h - .07, 0, 32, g); for (let i = 0; i < 3; i++) { const a = i * 2.094; rodM(V(Math.cos(a) * .38, h - .07, Math.sin(a) * .38), V(Math.cos(a) * .5, 0, Math.sin(a) * .5), .035, M.oak, g); } }
 function monitor(x, y, z) { B(M.black, x - .12, x + .12, y, y + .02, z - .15, z + .15); B(M.black, x - .03, x + .03, y, y + .75, z - .03, z + .03); B(M.black, x - 1.05, x + 1.05, y + .6, y + 1.8, z + .02, z + .08);
@@ -355,6 +366,24 @@ function monitor(x, y, z) { B(M.black, x - .12, x + .12, y, y + .02, z - .15, z 
 function sewing(x, y, z) { const w = STD({ color: 0x4d7f93, roughness: .35, metalness: .15 });   // Singer, blue-grey like yours
   RB(w, x - .7, x + .7, y, y + .25, z - .3, z + .3, .05); RB(w, x + .35, x + .65, y + .25, y + 1.0, z - .22, z + .22, .06); RB(w, x - .7, x + .65, y + .75, y + 1.05, z - .2, z + .2, .08);
   RB(w, x - .75, x - .45, y + .25, y + 1.0, z - .17, z + .17, .06); C(M.steel, .02, .02, .2, x - .6, y + .1, z, 8); const hw = C(M.steel, .13, .13, .06, x + .72, y + .78, z, 20); hw.rotation.z = Math.PI / 2; C(STD({ color: 0xb03a2e }), .05, .05, .14, x + .1, y + 1.05, z, 12); }
+// dust cover for the Singer: greige cotton twill, fitted box shape that drapes into the opening under the arm, piped top edges
+function sewCover(x, y, z, W = 1.7, Hh = 1.22, D = .74) { const [c, g] = cv(256, 256); g.fillStyle = '#d8cfbd'; g.fillRect(0, 0, 256, 256);
+  for (let i = -256; i < 512; i += 6) { g.strokeStyle = `rgba(${i % 12 ? '255,250,240,.16' : '120,105,85,.14'})`; g.lineWidth = 2.2; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 256, 256); g.stroke(); }   // twill diagonal
+  for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '90,80,64' : '255,255,248'},${R(.04, .12)})`; g.fillRect(R(0, 256), R(0, 256), 1, 1); }
+  const tw = STD({ map: tex(c, 3, 2.5), roughness: .95 }), pipe = STD({ color: 0xb9ae99, roughness: .9 });
+  const rr = Math.min(.1, D * .3), geo = new THREE.BoxGeometry(W, Hh, D, 34, 20, 12), pa = geo.attributes.position;
+  for (let i = 0; i < pa.count; i++) { let vx = pa.getX(i), vy = pa.getY(i), vz = pa.getZ(i);
+    { const qx = Math.max(-W / 2 + rr, Math.min(W / 2 - rr, vx)), qy = Math.max(-Hh / 2, Math.min(Hh / 2 - rr, vy)), qz = Math.max(-D / 2 + rr, Math.min(D / 2 - rr, vz)), dx = vx - qx, dy = vy - qy, dz = vz - qz, dl = Math.hypot(dx, dy, dz);
+      if (dl > 1e-6) { vx = qx + dx / dl * rr; vy = qy + dy / dl * rr; vz = qz + dz / dl * rr; } }   // rounded box: soft top + vertical edges, flat hem
+    const yn = (vy + Hh / 2) / Hh;
+    const open = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (vx + W * .41) / (W * .62))))) * Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (yn - .18) / .5))));   // the gap under the arm
+    if (Math.abs(vz) > D / 2 - .01) vz *= 1 - .18 * open;   // fabric falls in over the opening
+    const fl = 1 + .025 * (1 - yn); vx *= fl; vz *= fl;   // a little flare at the hem
+    vz += Math.sign(vz) * .014 * Math.sin(vx * 17 + 1.3) * (1 - yn) ** 1.5; vx += Math.sign(vx) * .01 * Math.sin(vz * 21) * (1 - yn) ** 1.5;   // soft vertical folds toward the hem
+    pa.setXYZ(i, vx, vy + R(-.004, .004), vz); }
+  geo.computeVertexNormals(); const m = mesh(geo, tw); m.position.set(x - .3, y + Hh / 2 + .005, z); const grp = new THREE.Group(); grp.add(m);
+  { const e = rr * (1 - Math.SQRT1_2), py = y + .005 + Hh - e, pz = D / 2 - e, px = W / 2 - rr; for (const sz of [-1, 1]) rodM(V(x - .3 - px, py, z + sz * pz), V(x - .3 + px, py, z + sz * pz), .014, pipe, grp); }   // piping on the rounded top seams
+  cur.add(grp); return grp; }
 function mattress(x1, x2, y, z1, z2) {
   RB(M.linen, x1, x2, y, y + .75, z1, z2, .12); const cut = .28 * (z2 - z1);
   RB(M.duvet, x1 - .05, x2 + .05, y + .55, y + .95, z1 + cut, z2 + .05, .15); RB(M.throwC, x1 - .06, x2 + .06, y + .6, y + .99, z2 - 1.4, z2 - .5, .1);
@@ -529,7 +558,7 @@ for (const [i, cx] of BAYX.entries()) { const k = String(i + 1); opt('sew', k, (
 opt('sew', 'off', () => {});
 opt('pc', 'off', () => {});
 toggles.singer.desk.position.x = toggles.singer.center.position.x = toggles.singer.left.position.x = toggles.singer.sewleft.position.x = DESK_SHIFT; 
-var CHAIRS_R = new THREE.Group(), CHAIRS_L = new THREE.Group(); deskG.add(CHAIRS_R, CHAIRS_L); { const t0 = cur; cur = CHAIRS_R; plyChair(6.61, 1.5, 0); plyChair(10.25, 1.5, 0); cur = CHAIRS_L; plyChair(2.98, 1.75, 0); plyChair(6.61, 1.75, 0); cur = t0; }   // two chairs, under whichever bays you use   // the only two chairs, pushed in
+var CHAIRS_R = new THREE.Group(), CHAIRS_L = new THREE.Group(); deskG.add(CHAIRS_R, CHAIRS_L); { const t0 = cur; cur = CHAIRS_R; plyChair(6.61, 1.5, 0, true); plyChair(10.25, 1.5, 0, true); cur = CHAIRS_L; plyChair(2.98, 1.75, 0); plyChair(6.61, 1.75, 0); cur = t0; }   // two chairs, under whichever bays you use   // the only two chairs, pushed in
 const SHG = [0, 1, 2, 3].map(() => { const g = new THREE.Group(); deskG.add(g); return g; }), SHN0 = deskG.children.length;
 // shelf contents: bay 1 (by the window) sewing + plants, bay 2 cameras + DeWalt, bay 3 motorcycle tools; books only on the top shelf
 { const sh = [4.3625, 5.3625, 6.3625, 7.1825];
@@ -603,15 +632,31 @@ opt('nook', 'ladder', () => { const g = new THREE.Group(); g.position.set(.95, 0
 opt('sew', 'wall', () => {    // desk openings plated over
   const g = new THREE.Group(); g.position.set(7.07, 0, 11.98); g.rotation.y = Math.PI; cur.add(g);
   const leg = STD({ color: 0x8c8c88, metalness: .5, roughness: .5 }), t = 2.55, x1 = -2.0, x2 = 2.0, z1 = .06, z2 = 1.72;
-  const mint = B(STD({ color: 0x9fd1bf, roughness: .55 }), x1, x2, t - .1, t, z1, z2, g);   // your table: mint (green-blue) top, grey legs
-  const plyTop = P(x1, x2, t - .1, t, z1, z2, g); SEW_TOPS = { mint, ply: plyTop };   // or a plywood top to match the desk
+  // top with a cut-out so the Singer drops in and its bed sits flush with the tabletop (machine on a shelf hung under the hole)
+  const MX = .4, HX1 = MX - .58, HX2 = MX + .68,   // a little extra on the right for the motor belt
+    HZ1 = .69, HZ2 = 1.21,   // machine on the right side of the table (as you face it)
+    holed = mk => { const grp = new THREE.Group(); g.add(grp); for (const [a, b, c, d] of [[x1, HX1, z1, z2], [HX2, x2, z1, z2], [HX1, HX2, z1, HZ1], [HX1, HX2, HZ2, z2]]) mk(a, b, c, d, grp); return grp; };
+  const mintM = STD({ color: 0x9fd1bf, roughness: .55 }), mint = holed((a, b, c, d, grp) => B(mintM, a, b, t - .1, t, c, d, grp));   // your table: mint (green-blue) top, grey legs
+  const plyTop = holed((a, b, c, d, grp) => P(a, b, t - .1, t, c, d, grp)); SEW_TOPS = { mint, ply: plyTop };   // or a plywood top to match the desk
+  P(HX1 - .05, HX2 + .05, t - .26, t - .21, HZ1 - .05, HZ2 + .05, g); for (const x of [HX1 - .03, HX2 + .03]) B(leg, x - .015, x + .015, t - .21, t - .1, HZ1 - .05, HZ2 + .05, g);   // drop-in shelf on two hangers
   for (const lx of [x1 + .1, x2 - .2]) for (const lz of [z1 + .1, z2 - .2]) B(leg, lx, lx + .1, 0, t - .1, lz, lz + .1, g);
   B(leg, x1 + .1, x2 - .1, .45, .55, z1 + .1, z1 + .2, g); B(leg, x1 + .1, x1 + .2, .45, .55, z1 + .1, z2 - .1, g); B(leg, x2 - .2, x2 - .1, .45, .55, z1 + .1, z2 - .1, g);
-  const ped = RB(M.black, -.35, .15, 0, .22, z2 - .85, z2 - .2, .05, g); ped.rotation.x = -.12; rodM(V(.6, t - .15, .5), V(-.1, .2, z2 - .5), .012, M.black, g);   // foot pedal + cord
-  const tmp = cur; cur = g; sewing(-.3, t, .95); spools(-1.85, -1.1, t, .35); plyChair(-.3, 1.22, 0);
-  const lamp = deskLamp(1.55, t, .35, Math.PI + .7); SEW_LAMP = new THREE.PointLight(0xffc690, 0, 0, 2); SEW_LAMP.position.set(.8, 1.25, .3); lamp.add(SEW_LAMP); cur = tmp; });   // + a chair pulled up to it, and a lamp like the bedside one leaning over the machine
+  const ped = RB(M.black, MX - .3, MX + .2, 0, .22, z2 - .85, z2 - .2, .05, g); ped.rotation.x = -.12; rodM(V(MX + .5, t - .15, .5), V(MX - .05, .2, z2 - .5), .012, M.black, g);   // foot pedal + cord
+  const tmp = cur; cur = g; { const sg = new THREE.Group(); sg.position.set(MX, t - .2, .95); sg.scale.setScalar(.8); g.add(sg); cur = sg; sewing(0, 0, 0);   // the Singer, ~20% smaller, bed flush with the top
+    { const mot = STD({ color: 0x2a2d31, roughness: .5, metalness: .3 }), my = -.62, mx = .98;   // motor hung under the tabletop at the right, belted up through the cut-out to the handwheel
+      const m = C(mot, .13, .13, .38, 0, 0, 0, 18); m.rotation.z = Math.PI / 2; m.position.set(mx + .1, my, 0);
+      B(M.steel, mx - .05, mx + .25, my + .13, .13, -.08, .08);   // bracket up to the underside of the top
+      const pul = C(M.steel, .06, .06, .05, 0, 0, 0, 14); pul.rotation.z = Math.PI / 2; pul.position.set(.76, my, 0);
+      rodM(V(.76, my - .06, 0), V(.76, .78 - .13, 0), .012, M.black); rodM(V(.76, my + .06, -.02), V(.76, .78 + .13, -.02), .012, M.black); }   // belt loop round the pulley and the handwheel
+    const cg = new THREE.Group(); cg.position.set(MX, t, .95); g.add(cg); cur = cg; SEW_COVER = sewCover(.3, 0, 0, 1.36, .79, .46); cur = g; }   // cover: snug over the head + handwheel, on the tabletop
+  spools(-1.85, -1.1, t, .35); plyChair(MX, 1.22, 0, true);
+  { const sx = MX + 1.15, sz = .45, st = M.steel; C(M.black, .17, .19, .04, sx, t, sz, 20); C(st, .014, .014, 2.0, sx, t + .04, sz, 8);   // thread stand: ~2 ft skinny pole, two cone holders low down, wire guide on top
+    for (const [dx, y, col] of [[-.17, .32, 0xe9e2d0], [.17, .62, 0x2f3a48]]) { rodM(V(sx, t + y, sz), V(sx + dx, t + y, sz), .01, st); C(st, .07, .07, .015, sx + dx, t + y - .01, sz, 14); C(STD({ color: col, roughness: .8 }), .09, .05, .38, sx + dx, t + y, sz, 16); C(st, .006, .006, .45, sx + dx, t + y, sz, 6); }
+    const ring = mesh(new THREE.TorusGeometry(.05, .007, 6, 16), st); ring.position.set(sx, t + 2.04, sz); cur.add(ring);
+    rodM(V(sx - .17, t + .7, sz), V(sx, t + 2.0, sz), .002, STD({ color: 0xe9e2d0 })); rodM(V(sx, t + 2.0, sz), V(MX - .1, t + .7, .9), .002, STD({ color: 0xe9e2d0 })); }   // thread up through the guide and over to the machine
+  const lamp = deskLamp(-.6, t, .3, .15); SEW_LAMP = new THREE.PointLight(0xffc690, 0, 0, 2); SEW_LAMP.position.set(.8, 1.25, .3); lamp.add(SEW_LAMP); cur = tmp; });   // + a chair pulled up to it, and a lamp like the bedside one leaning over the machine
 // ---- platform bed (A): 18" platform from the desk's end panel to the wall; mattress deck lifts on gas struts (storage under the bed); separate lift-lid chest at the foot ----
-var BED_DECK, CHEST_LID, PROJ, SEW_LAMP, SEW_TOPS; const BEDLIDS = []; const CURTS = [];   // curtains E can pull aside: { g, axis, pivot, key }
+var BED_DECK, CHEST_LID, PROJ, SEW_LAMP, SEW_TOPS, SEW_COVER; let coverOn = true; const BEDLIDS = []; const CURTS = [];   // curtains E can pull aside: { g, axis, pivot, key }
 { const PH = 1.5, XD = DX2 + DESK_SHIFT, X0 = 13.95, X2 = 19, ZC = 6.9, Z1 = 8.4, BS0 = 2.3;   // BS0: bedside box starts past the desk   // XD = desk end panel; mattress X0–X2; chest ZC–Z1
   const T = .0625;
   // carcass: outer side against the desk, inner rail under the mattress edge, divider between bed and chest, chest front + back-of-chest
@@ -892,7 +937,8 @@ opt('screen', 'sweep', () => { screenCase();   // rolled all the way out: wall, 
 
 // ================= kitchen (kept as is) =================
 cur = scene;
-const WALLS_K = (x1, x2, z1, z2, y1 = 0, y2 = H) => B(M.wall, x1, x2, y1, y2, z1, z2);
+const SOLID = [];   // every wall that reaches the floor: walking stops ~4" short of it
+const WALLS_K = (x1, x2, z1, z2, y1 = 0, y2 = H) => { if (y1 < 1) SOLID.push([x1, x2, z1, z2]); return B(M.wall, x1, x2, y1, y2, z1, z2); };
 WALLS_K(-0.15, 1.44, 8.28, 13.6); WALLS_K(-0.15, 0.2, 19.9, 25.9); WALLS_K(-0.15, 0.2, 13.6, 17.2, 0, 3.0); WALLS_K(-0.15, 0.2, 13.6, 17.2, 6.9, H); WALLS_K(-0.15, 0.2, 17.2, 19.9, 7.0, H);
 WALLS_K(-0.15, 7.48, 25.6, 25.9); WALLS_K(6.83, 7.48, 12.33, 24.08); WALLS_K(4.78, 7.48, 24.08, 25.6); WALLS_K(1.44, 1.79, 12.33, 13.6);
 { const F = M.frame, x1 = -0.12, x2 = 0.0;
@@ -1091,7 +1137,7 @@ const pick = (keys, def) => keys.find(k => params.includes(k)) || def;
 const state = {
   view: pick(Object.keys(VIEWS), 'overview'), stain: 'honey', screen: 'up',
   singer: 'off', sew: 'wall', pc: '2', closet: 'open', wall: 'vision', above: pick(['shelf', 'frames', 'pegs', 'noabove'], 'print').replace('noabove', 'none'),
-  desk: params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: params.includes('corn') ? 'corn' : 'plant', bedside: 'lids', sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
+  desk: params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: params.includes('corn') ? 'corn' : 'plant', chairs: params.includes('plychairs') ? 'ply' : 'office', bedside: 'lids', sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
   time: params.includes('day') ? 'day' : 'evening', divider: 'open' };   // room-divider curtain: folded back; E pulls it closed / open
 const CHOICES = {
   dfront: { closed: 'Closed', open: 'Open slots, full of stuff' },
@@ -1100,8 +1146,9 @@ const CHOICES = {
   sewtop: { mint: 'Mint (yours)', ply: 'Plywood' },
   table: { fold: 'Table out', nook: 'In hallway' },
   time: { day: 'Daytime', evening: 'Evening' },
-  nook: { plant: 'Rubber tree', corn: 'Corn plant' } };
-const LABEL = { dfront: 'Desk front', sew: 'Singer', pc: 'Computer', desk: 'Desk wall', edge: 'Front edges', bedstore: 'Bed storage', bedbase: 'Bed base', shelflights: 'Shelf LEDs', hallcloset: 'Closets', singer: 'Singer', table: 'Middle', screen: 'Backdrop', closet: 'Closet', wall: 'Wall', above: 'Above bed', time: 'Light', divider: 'Bed curtain', nook: 'Corner', bedside: 'Bedside box', sewtop: 'Singer table' };
+  nook: { plant: 'Rubber tree', corn: 'Corn plant' },
+  chairs: { office: 'Black office chairs', ply: 'Plywood' } };
+const LABEL = { dfront: 'Desk front', sew: 'Singer', pc: 'Computer', desk: 'Desk wall', edge: 'Front edges', bedstore: 'Bed storage', bedbase: 'Bed base', shelflights: 'Shelf LEDs', hallcloset: 'Closets', singer: 'Singer', table: 'Middle', screen: 'Backdrop', closet: 'Closet', wall: 'Wall', above: 'Above bed', time: 'Light', divider: 'Bed curtain', nook: 'Corner', bedside: 'Bedside box', sewtop: 'Singer table', chairs: 'Chairs' };
 function apply() {
   if (state.sew === state.pc && state.sew !== 'off') { const was = apply.last || {}; if (was.sew === state.sew) state.sew = was.pc || '2'; else state.pc = was.sew || '3'; }   // same bay picked: swap them
   apply.last = { sew: state.sew, pc: state.pc };
@@ -1117,6 +1164,7 @@ function apply() {
     const hi = state.desk.endsWith('hi'); SHG[0].position.y = SHG[1].position.y = hi ? HI.up : 0; SHG[2].visible = !hi; SHG[3].position.y = hi ? -HI.down : 0;
     LEDM.forEach(m => m.position.y = 4.285 + (hi ? HI.up : 0)); LEDS.forEach(L => L.position.y = 4.26 + (hi ? HI.up : 0));
     LEDM.forEach(m => m.position.z = lz); LEDS.forEach(L => { L.position.z = lz; L.lookAt(L.position.x + DESK_SHIFT, 0, hutch ? lz - 1.2 : lz); }); }   // hutch: strip behind the lip, tilted to wash the back board evenly
+  SWAP_CHAIRS.forEach(c => { c.ply.visible = state.chairs === 'ply'; c.office.visible = state.chairs !== 'ply'; });
   if (SEW_TOPS) { SEW_TOPS.mint.visible = state.sewtop !== 'ply'; SEW_TOPS.ply.visible = state.sewtop === 'ply'; }
   setStain(state.stain); setTime(state.time); if (typeof applyUses === 'function') applyUses(); renderer.shadowMap.needsUpdate = true; dirty();
   document.querySelectorAll('.row button[data-g]').forEach(b => b.setAttribute('aria-pressed', ({ closed: 'open', aroundopen: 'around' }[state[b.dataset.g]] || state[b.dataset.g]) === b.dataset.k));   // a curtain closed with E still lights its button
@@ -1132,6 +1180,7 @@ setView(state.view);
 const WALKABLE = [[0.6, 18.5, 0.6, 11.5], [2.0, 4.5, 11, 13], [2.0, 4.2, 12.5, 24.0], [0.5, 4.2, 17.45, 19.7], [-0.6, 0.6, 17.45, 19.7], [-6.0, -0.45, 11.8, 23.0], [18, 22.4, 8.8, 11.6], [9.7, 12.0, 11, 18.4], [11.45, 13.05, 18.3, 19.6], [9.3, 13.4, 19.4, 23.5]];   // + bathroom   // incl. kitchen -> balcony door -> balcony
 const TABLE_BLOCK = { big: [2.5, 11.3, 4.6, 9.4], work: [3.6, 10.4, 5.0, 8.8], fold: [3.8, 10.4, 5.1, 8.9], foldwall: [5.4, 8.8, 10.6, 12.1], nook: null, dinner: [4.2, 9.8, 3.8, 9.4], none: null };
 function walkOK(x, z) { const inR = ([a, b, c, d]) => x > a && x < b && z > c && z < d;
+  if (SOLID.some(([a, b, c, d]) => x > a - .32 && x < b + .32 && z > c - .32 && z < d + .32)) return false;
   if (!carry && Math.hypot(x - BAG.position.x, z - BAG.position.z) < 1.55) return false;   // the bean bag is in the way
   return WALKABLE.some(inR) && !inR([0.6, 12.6, -1, 2.7]) && !(TABLE_BLOCK[state.table] && inR(TABLE_BLOCK[state.table])) && !(state.sew === 'wall' && inR([4.7, 9.4, 9.9, 12.1])) && !(state.divider === 'closed' && inR([12.7, 13.15, -1, 12.3])) && !(state.divider === 'around' && (inR([12.55, 12.9, 2.2, 8.7]) || inR([12.55, 19.5, 8.35, 8.7]))) && !(!balOpen && inR([-.3, .3, 17.2, 20])) && !inR([8.8, 10.4, 19.1, 20.9]) && !inR([8.8, 10.3, 21.05, 22.9]); }
 const WALK_START = [16.6, 9.8, Math.PI / 2 - 0.35];
@@ -1224,6 +1273,7 @@ const USES = [   // things E does besides sitting: { ok, at: [x, z], r, label, r
     label: () => state.table === 'fold' ? 'Put table back' : 'Move table to middle',
     run: () => { if (state.table === 'fold') state.table = tableHome; else { tableHome = state.table; state.table = 'fold'; } apply(); unstick(); } },
   ...BEDLIDS.map(l => ({ ok: () => state.bedside === (l.kind === 'door' ? 'doors' : 'lids'), y: l.y, at: () => l.at, r: 2.4, label: () => `${l.open ? 'Close' : 'Open'} ${l.kind}`, run: () => { l.open = !l.open; applyUses(); } })),
+  { ok: () => state.sew === 'wall' && !!SEW_COVER, y: 3.3, at: () => { SEW_COVER.children[0].getWorldPosition(_p); return [_p.x, _p.z]; }, r: 3.0, label: () => coverOn ? 'Take cover off' : 'Cover the Singer', run: () => { coverOn = !coverOn; applyUses(); } },
   { ok: () => !!PROJ, y: 6.5, at: () => { PROJ.getWorldPosition(_p); return [_p.x, _p.z]; }, r: 3.4, label: () => state.screen === 'down' ? 'Turn projector off' : 'Turn projector on', run: () => { state.screen = state.screen === 'down' ? 'up' : 'down'; apply(); } },
   { ok: () => state.screen === 'down' || state.screen === 'up', y: 6, at: () => [(BX1 + BX2) / 2, BZ - .6], r: 3.0, label: () => state.screen === 'down' ? 'Roll screen up' : 'Pull screen down', run: () => { state.screen = state.screen === 'down' ? 'up' : 'down'; apply(); } },
   ...LIGHTS.map(l => ({ ok: () => l.ok ? l.ok() : true, y: l.y, at: () => typeof l.at === 'function' ? l.at() : l.at, r: 3.2, label: () => `Turn ${l.name} ${(l.on ?? l.def(state.time === 'day')) ? 'off' : 'on'}`, run: () => { l.on = !(l.on ?? l.def(state.time === 'day')); applyLights(); } })),
@@ -1235,6 +1285,7 @@ function applyUses() { if (!CHEST_LID) return; const o = state.bedstore === 'ope
     const b = applyUses.beam = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xfff1d6, transparent: true, opacity: .045, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     PROJ.updateMatrixWorld(true); PROJ.getWorldPosition(b.position); const tgt = V((BX1 + BX2) / 2, 5.55, BZ - .01); b.lookAt(tgt); b.scale.set(2.95 * Math.SQRT2, 1.66 * Math.SQRT2, b.position.distanceTo(tgt)); scene.add(b); }
   if (applyUses.beam) applyUses.beam.visible = state.screen === 'down';
+  if (SEW_COVER) SEW_COVER.visible = coverOn;
   BAL_DOOR.rotation.y = balOpen ? 1.75 : 0; BEDLIDS.forEach(l => l.g.rotation[l.axis] = l.open ? l.ang : 0);
   for (const c of CURTS) { const sc = curtOpen && curtOpen[c.key] ? .16 : 1; c.g.scale[c.axis] = sc; c.g.position[c.axis] = c.pivot * (1 - sc); }
   renderer.shadowMap.needsUpdate = true; dirty(); }
