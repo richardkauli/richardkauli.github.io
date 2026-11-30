@@ -34,10 +34,17 @@ body{background:var(--ground);color:var(--ink);font-family:var(--mono);overflow:
 @media (max-width:560px){.row span{width:100%}}
 #joy{position:fixed;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;background:rgba(20,20,20,.18);border:1.5px solid rgba(255,255,255,.55);pointer-events:none;display:none;z-index:5}
 #joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(255,255,255,.75);box-shadow:0 1px 6px rgba(0,0,0,.25)}
+#c~.panel,.panel{z-index:3}
+#act{position:fixed;top:calc(16px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);display:none;gap:6px;z-index:6}
+#act button,#act em{font-family:var(--mono);font-size:12px;font-style:normal;color:#fff;background:rgba(20,20,20,.62);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.25);padding:7px 11px;cursor:pointer;display:flex;align-items:center;gap:7px}
+#act kbd{font-family:var(--mono);font-size:10px;border:1px solid rgba(255,255,255,.6);padding:1px 5px}
+#act button:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+.shot #act{display:none!important}
 </style>
 </head>
 <body>
 <div id="joy"><i></i></div>
+<div id="act" aria-live="polite"></div>
 <canvas id="c" aria-label="3D render of the room as a plywood workshop with a platform bed"></canvas>
 <div class="panel" id="panel"><div class="ph"><h1>A · Platform workshop</h1><button type="button" id="hidebtn" aria-expanded="true">Hide</button></div></div>
 <script>
@@ -57,6 +64,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // units: feet. Main room X 0..19, Z 0..11.98. East wall = Z 0 (long solid wall). Windows on X 0 face north-ish: no direct sun.
@@ -72,7 +80,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDraw
 renderer.setPixelRatio(SAVE ? 1 : Math.min(devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = false; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;   // nothing moves: bake shadows once
 renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.25;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.localClippingEnabled = true;
 RectAreaLightUniformsLib.init();
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xe9e8e4);
@@ -93,6 +101,7 @@ function tex(c, rx = 1, ry = 1, srgb = true) { const t = new THREE.CanvasTexture
 function rodM(a, b, r, mat, parent = cur) { const d = new THREE.Vector3().subVectors(b, a); const m = mesh(new THREE.CylinderGeometry(r, r, d.length(), 10), mat); m.position.copy(a).addScaledVector(d, .5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()); parent.add(m); return m; }
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const STD = (o) => new THREE.MeshStandardMaterial(o);
+const SEATS = [];   // things you can sit in (E): { g, y: seat height }
 const toggles = {};   // name -> { options: {key: Group} }
 function opt(name, key, build) { const g = new THREE.Group(); scene.add(g); const prev = cur; cur = g; build(); cur = prev; (toggles[name] ??= {})[key] = g; return g; }
 
@@ -155,7 +164,7 @@ const STAINS = { honey: ['Honey', 31, 58, 60], natural: ['Natural birch', 37, 42
 const stainCache = {};
 function setStain(k) { const [, h, s, l] = STAINS[k];
   stainCache[k] ??= [tex(plyFace(h, s, l)), tex(plyEdge(false, h, s, l)), tex(plyEdge(true, h, s, l))];
-  [M.ply.map, M.edgeH.map, M.edgeV.map] = stainCache[k]; [M.ply, M.edgeH, M.edgeV].forEach(m => m.needsUpdate = true); }
+  [M.ply.map, M.edgeH.map, M.edgeV.map] = stainCache[k]; [M.ply, M.edgeH, M.edgeV].forEach(m => m.needsUpdate = true); HW.color.setHSL(h / 360, Math.min(1, (s + 12) / 100), Math.max(.06, (l - 28) / 100), THREE.SRGBColorSpace); }
 
 const UVAX = [[2, 1], [2, 1], [0, 2], [0, 2], [0, 1], [0, 1]];
 function P(x1, x2, y1, y2, z1, z2, parent = cur, solid = false) {
@@ -211,7 +220,7 @@ const skyMat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, d
   skyMat.map = skyMat.userData.day; const dome = new THREE.Mesh(new THREE.SphereGeometry(90000, 32, 16), skyMat); dome.renderOrder = -1; scene.add(dome); }
 scene.fog = new THREE.Fog(0xd6e2ec, 4000, 80000);
 const FLOOR_ELEV = 221;   // tower: street 51 ft, main roof 325 ft (NYC 3D model); you're ~80% up   // you're ~80% of the way up the tower
-const cityG = new THREE.Group(); cityG.position.y = -FLOOR_ELEV; scene.add(cityG);
+const cityG = new THREE.Group(); cityG.position.set(3.7, -FLOOR_ELEV, -28.4); scene.add(cityG);   // x/z: slid one balcony column over so your balcony sits on its real stack
 // one merged mesh per list; walls that face away from your windows are skipped (you can never see them); per-building colors
 const VIEWER = new THREE.Vector2(-1.5, 15);
 const NIGHT = { value: 0 };   // 0 day, 1 night: city windows glow
@@ -308,7 +317,7 @@ function deskLamp(x, y, z, rot = 0) { const g = new THREE.Group(); g.position.se
 function plyChair(x, z, rot = 0) { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; cur.add(g);   // backrest on local +Z
   for (const [a, b] of [[-.62, -.55], [.55, -.55], [-.62, .5], [.55, .5]]) P(a, a + .07, 0, 1.5, b, b + .07, g);
   P(-.66, .66, 1.5, 1.56, -.6, .6, g); P(-.66, .66, 1.85, 2.75, .52, .58, g); P(-.62, -.55, 1.5, 2.75, .5, .57, g); P(.55, .62, 1.5, 2.75, .5, .57, g);
-  P(-.6, .6, .45, .5, -.55, .55, g); return g; }
+  P(-.6, .6, .45, .5, -.55, .55, g); SEATS.push({ g, y: 1.56 }); return g; }
 function stool(x, z, h = 1.5) { const g = new THREE.Group(); g.position.set(x, 0, z); cur.add(g);
   C(M.ply, .5, .5, .07, 0, h - .07, 0, 32, g); for (let i = 0; i < 3; i++) { const a = i * 2.094; rodM(V(Math.cos(a) * .38, h - .07, Math.sin(a) * .38), V(Math.cos(a) * .5, 0, Math.sin(a) * .5), .035, M.oak, g); } }
 function monitor(x, y, z) { B(M.black, x - .12, x + .12, y, y + .02, z - .15, z + .15); B(M.black, x - .03, x + .03, y, y + .75, z - .03, z + .03); B(M.black, x - 1.05, x + 1.05, y + .6, y + 1.8, z + .02, z + .08);
@@ -345,7 +354,10 @@ const deskG = new THREE.Group(); deskG.position.x = DESK_SHIFT; scene.add(deskG)
 function buildExtras() {   // your tower (from NYC's 3D model), blocks/parks/parking ground, street trees: all from the small city.js
   if (!window.CITY) return;
   const put = (g, m, ro) => { const me = new THREE.Mesh(g, m); me.matrixAutoUpdate = false; me.updateMatrix(); if (ro !== undefined) me.renderOrder = ro; cityG.add(me); return me; };
-  if (CITY.ownTower && CITY.ownTower.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(CITY.ownTower, 3)); g.computeVertexNormals(); put(g, nightWindows(new THREE.MeshLambertMaterial({ color: 0xcdbfa8 }))); }
+  if (CITY.ownTower && CITY.ownTower.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(CITY.ownTower, 3)); g.computeVertexNormals(); const pl = (x, y, z, c) => new THREE.Plane(new THREE.Vector3(x, y, z), c), BX = [-6.4, 40], BZ = [-0.85, 29.9], BY = -.3;   // your whole floor (apartment + balcony) carved out of the tower
+    const keep = [[pl(0, -1, 0, BY)], [pl(0, 1, 0, -BY), pl(0, -1, 0, H + 1), pl(-1, 0, 0, BX[0])], [pl(0, 1, 0, -BY), pl(0, -1, 0, H + 1), pl(1, 0, 0, -BX[1])],
+      [pl(0, 1, 0, -BY), pl(0, -1, 0, H + 1), pl(0, 0, -1, BZ[0])], [pl(0, 1, 0, -BY), pl(0, -1, 0, H + 1), pl(0, 0, 1, -BZ[1])]];   // below your floor | your floor minus the balcony box; nothing above
+    for (const cp of keep) put(g, nightWindows(new THREE.MeshLambertMaterial({ color: 0xcdbfa8, clippingPlanes: cp }))); }   // your tower stops just above your ceiling: no floors above the apartment
   const GROUND = { block: [0xcfc8b8, -.7], parking: [0x8e8d88, -.65], park: [0x7d9a5a, -.6], water: [0x4f86a6, -.62] };
   for (const [k, [color, ro]] of Object.entries(GROUND)) { const lst = (CITY.ground || {})[k]; if (!lst || !lst.length) continue;
     const P = [], I = []; let base = 0;
@@ -366,22 +378,79 @@ buildExtras();
 
 // ---- east wall: 4 shelf-depth pillars floor to ceiling, one continuous desk, 4 shelves, LED under the bottom one ----
 const DT = 2.46, DD = 2.2, SD = 1.05, UP = [1.15, 4.79, 8.43, 12.07], UT = 0.0625, DX1 = 1.15, DX2 = 12.1325;   // uprights 3/4"
-for (const x of UP) P(x, x + UT, 0, x + DESK_SHIFT < 1.79 ? 7.24 : TOP, 0, SD);   // full height now that the wall clears the soffit
 const BAYS = UP.slice(0, -1).map((x, i) => [x + UT, UP[i + 1]]);
+// Singer sits down inside the desk: an opening in the top over the middle bay, machine bed flush with the desk, on a lift shelf underneath
+const SGX = (UP[1] + UP[2] + UT) / 2, SGX1 = (UP[0] + UP[1] + UT) / 2, SGX3 = (UP[2] + UP[3] + UT) / 2, SGZ = [1.02, 1.68];   // a Singer opening over each bay (x centers), z1, z2
+const BAYX = [SGX1, SGX, SGX3], HOLES = BAYX.map(cx => [cx - .74, cx + .74]);
+const CUTS = HOLES.map(() => []);   // per bay: [cut-out version, solid version] of each board that crosses it; only the Singer's bay is cut
+function holedP(x1, x2, y1, y2, z1, z2) { const [c, d] = SGZ; let at = x1;
+  HOLES.forEach(([a, b], i) => { if (a > x2 || b < at) return; P(at, a, y1, y2, z1, z2);
+    const gc = new THREE.Group(), gs = new THREE.Group(); cur.add(gc, gs); CUTS[i].push([gc, gs]);
+    if (c > z1) P(a, b, y1, y2, z1, Math.min(c, z2), gc); if (d < z2) P(a, b, y1, y2, Math.max(d, z1), z2, gc);
+    if (y2 === DT) PS(a + .02, b - .02, DT - .31, DT - .25, c + .02, d - .02, gc);   // lift shelf the machine stands on
+    P(a, b, y1, y2, z1, z2, gs);                                                     // no Singer here: plain solid board
+    at = b; });
+  P(at, x2, y1, y2, z1, z2); }
+// three desk-wall versions: floor-to-ceiling pillars, or the long desk + wall-hung hutch (with space above the top shelf, or capped flush at it)
+const DESKV = { pillars: new THREE.Group(), tall: new THREE.Group(), flush: new THREE.Group(), cleat: new THREE.Group(), flushhi: new THREE.Group(), cleathi: new THREE.Group() }, HWG = [];
+for (const g of Object.values(DESKV)) { deskG.add(g); const h = new THREE.Group(); g.add(h); g.userData.hw = h; HWG.push(h); }
+toggles.desk = DESKV;
+const HW = STD({ roughness: .5 });   // solid hardwood edge strip glued on the front edges; color follows the stain
+const hw = () => {};   // plywood edges chosen: the hardwood strips are off (kept as a no-op so the calls stay put)
+cur = DESKV.pillars;
+for (const x of UP) { P(x, x + UT, 0, x + DESK_SHIFT < 1.79 ? 7.24 : TOP, 0, SD); hw(x, x + UT, 0, TOP, SD); }   // full height now that the wall clears the soffit
 // knock-down: desk top, apron and rail come in 3 sections that meet over the middle pillars (dowels + bolted connector plates underneath)
 const SEAMS = [DX1, UP[1] + UT / 2, UP[2] + UT / 2, DX2];
 for (let i = 0; i < 3; i++) { const a = SEAMS[i] + (i ? .004 : 0), b = SEAMS[i + 1] - (i < 2 ? .004 : 0);
-  P(a, b, DT - 0.1, DT, 0, DD);                                // desk top section (~43" x 26", double 3/4" ply)
+  holedP(a, b, DT - 0.1, DT, 0, DD);                           // desk top section (~43" x 26", double 3/4" ply)
   P(a, b, DT - 0.28, DT - 0.1, DD - 0.12, DD - 0.06);          // front apron section: keeps the span from sagging
-  P(a, b, DT - 0.28, DT - 0.1, SD, SD + 0.06); }               // rear rail section, bolted into the pillars
-for (const [a, b] of BAYS) for (const y of [4.3, 5.3, 6.3, 7.12]) P(a, b, y, y + 0.0625, 0, SD);
-opt('legs', 'corner', () => { for (const x of [DX1, DX2 - 0.12]) PS(x, x + 0.12, 0, DT - 0.28, DD - 0.2, DD - 0.08); });    // two front corner legs
-opt('legs', 'ends', () => { for (const x of [DX1, DX2 - UT]) P(x, x + UT, 0, DT - 0.1, SD, DD); });   // pillars widen to full depth at the two ends
-for (const g of Object.values(toggles.legs)) g.position.x = DESK_SHIFT;                       // pillars widen to full depth at the two ends only
+  holedP(a, b, DT - 0.28, DT - 0.1, SD, SD + 0.06); }               // rear rail section, bolted into the pillars
+for (const [a, b] of BAYS) for (const y of [4.3, 5.3, 6.3, 7.12]) { P(a, b, y, y + 0.0625, 0, SD); hw(a, b, y, y + .0625, SD); }
+for (const x of [DX1, DX2 - UT]) { P(x, x + UT, 0, DT - 0.1, SD, DD); hw(x, x + UT, 0, DT - .1, DD); }   // pillars widen to full depth at the two ends
+hw(DX1, DX2, DT - .1, DT, DD); hw(DX1, DX2, DT - .28, DT - .1, DD - .06);   // desk top + apron fronts
+// long desk + hutch (Long Desk Cut Sheets): 3" torsion-box top on two 3" box legs, back board, hutch from the bottom shelf up, shelf backs
+const HI = { up: .5465, down: .2735 };   // raised hutch: bottom shelf goes up 6½", top comes down 3¼"
+function buildHutch(flush, cleat = false, high = false) { const HD = .98, D2 = 2.0, BOT = high ? 4.3 + HI.up : 4.3, SY = high ? [5.3 + HI.up, 7.12 - HI.down] : [5.3, 6.3, 7.12], TY = SY[SY.length - 1], ST = flush ? TY + .0625 : TOP;
+  P(DX1, DX2, DT, BOT, 0, .0625);   // back board, desk to bottom shelf
+  P(DX1, DX2, BOT, BOT + .0625, 0, HD); P(DX1, DX2, BOT - .125, BOT, HD - .0625, HD);   // bottom shelf + lip
+  for (const x of [DX1, DX2 - UT]) P(x, x + UT, BOT - .125, BOT, .0625, HD - .0625);   // lip returns along the ends
+  hw(DX1, DX2, BOT - .125, BOT + .0625, HD);
+  for (const x of UP) { P(x, x + UT, BOT + .0625, ST, 0, HD); hw(x, x + UT, BOT + .0625, ST, HD); }   // sides + dividers stand on the bottom shelf
+  for (const [a, b] of BAYS) { if (!cleat) P(a, b, BOT + .0625, ST, .0625, .125); for (const y of SY) { P(a, b, y, y + .0625, cleat ? .0625 : .125, HD); hw(a, b, y, y + .0625, HD); } }   // shelf backs + shelves
+  if (cleat) { P(DX1 + UT, DX2 - UT, TY, TY + .125, 0, .0625); P(DX1, DX2, TY + .0625, TY + .1875, .0625, .1875); }   // bottom of the wall cleat = underside of the top shelf, so nothing shows from below   // wall cleat hidden behind the top shelf; 1½" hutch cleat on top, against the wall (no backs)
+}
+// the desk under the hutch (same for every hutch): 3" torsion-box top on two 3" hollow legs, end caps on the top.
+// closed: a solid front rib and solid leg fronts. open: no front rib or leg stiles, so the ribs make slots along the front and the legs are open cubbies, full of stuff
+const DESKF = { closed: new THREE.Group(), open: new THREE.Group() }; for (const g of Object.values(DESKF)) deskG.add(g); toggles.dfront = DESKF;
+function buildDeskBase(open) { const D2 = 2.0, y1 = DT - .1875, y2 = DT - .0625;
+  holedP(DX1, DX2, y2, DT, 0, D2); holedP(DX1, DX2, DT - .25, y1, 0, D2);   // top + bottom skins
+  for (const x of [DX1, DX2 - UT]) P(x, x + UT, y1, y2, 0, D2);              // end caps: close off the ends of the top
+  P(DX1 + UT, DX2 - UT, y1, y2, 0, .0625);                                     // back rib
+  gap(DX1 + 7.997, DX1 + 8.003, DT, DT + .002, 0, D2);                         // pencil-line seam at 96"
+  const inHole = x => HOLES.some(([a, b]) => x > a - .1 && x < b + .1);
+  if (!open) P(DX1 + UT, DX2 - UT, y1, y2, D2 - .0625, D2);                  // solid front rib
+  else { const ribs = [DX1 + .25]; for (let x = DX1 + .25 + 1.33; x < DX2 - .3; x += 1.33) ribs.push(x); ribs.push(DX2 - .25, DX1 + 8);
+    for (const x of ribs) P(x - UT / 2, x + UT / 2, y1, y2, .0625, inHole(x) ? SGZ[0] : D2);   // cross ribs; short where a Singer opening is
+    ribs.sort((a, b) => a - b);
+    const lap = STD({ color: 0xb9bcc0, roughness: .35, metalness: .6 }), kb = STD({ color: 0xeeeeec, roughness: .5 }), mag = () => STD({ color: new THREE.Color().setHSL(R(0, 1), R(.2, .6), R(.3, .7)), roughness: .8 });
+    const fills = ['laptop', 'kb', 'mags', 'laptop', 'pens', 'mags', 'kb', 'laptop', 'notes'];
+    for (let i = 0; i < ribs.length - 1; i++) { const a = ribs[i] + .05, b = ribs[i + 1] - .05, mid = (a + b) / 2, zb = HOLES.some(([h1, h2]) => b > h1 && a < h2) ? SGZ[1] + .03 : .15, f = fills[i % fills.length];
+      if (b - a < .5) continue;
+      if (f === 'laptop') { B(lap, mid - .5, mid + .5, y1, y1 + .06, Math.max(zb, D2 - .8), D2 - .05); }                         // a closed laptop slid in
+      else if (f === 'kb') { B(kb, mid - .55, mid + .55, y1, y1 + .04, D2 - .45, D2 - .06); RB(kb, mid + .6 > b ? mid - .3 : mid + .62, (mid + .6 > b ? mid - .3 : mid + .62) + .2, y1, y1 + .04, D2 - .4, D2 - .08, .015); }   // keyboard + mouse
+      else if (f === 'mags') { let yy = y1; for (let k = 0; k < 3; k++) { B(mag(), mid - .4 + R(-.03, .03), mid + .4, yy, yy + .02, Math.max(zb, D2 - 1.1), D2 - .04); yy += .022; } }   // magazines
+      else if (f === 'pens') { for (let k = 0; k < 6; k++) { const c = C(STD({ color: [0x1a1a1a, 0x2a4fb5, 0xb8322a][k % 3] }), .012, .012, .5, mid - .3 + k * .1, y1 + .012, D2 - .35, 8); c.rotation.x = Math.PI / 2; } }   // pens lying in a row
+      else { B(STD({ color: 0x2b2b2b, roughness: .7 }), mid - .35, mid + .35, y1, y1 + .05, D2 - .7, D2 - .05); B(STD({ color: 0xd8c9a8, roughness: .9 }), mid - .3, mid + .3, y1 + .05, y1 + .08, D2 - .65, D2 - .1); } } }   // sketchbooks
+  for (const x of [DX1, DX2 - .25]) { P(x, x + UT, 0, DT - .25, .04, D2); P(x + .25 - UT, x + .25, 0, DT - .25, .04, D2);   // hollow legs: two skins
+    if (!open) P(x + UT, x + .25 - UT, 0, DT - .25, D2 - .0625, D2);                                                        // closed: front stile
+    else { for (const y of [0, 1.1]) P(x + UT, x + .25 - UT, y, y + .0625, .04, D2);                                         // open: two shelves inside the leg
+      for (const [y0, n] of [[.0625, 7], [1.1625, 6]]) for (let k = 0; k < n; k++) { const h = R(.7, .95); B(STD({ color: new THREE.Color().setHSL(R(0, 1), R(.15, .55), R(.2, .75)), roughness: .85 }), x + UT + .005, x + .25 - UT - .005, y0, y0 + h, D2 - .1 - (k + 1) * .26, D2 - .1 - k * .26 - .02); } } } }   // magazines + books on end
+cur = DESKF.closed; buildDeskBase(false); cur = DESKF.open; buildDeskBase(true); cur = deskG;
+cur = DESKV.tall; buildHutch(false); cur = DESKV.flush; buildHutch(true); cur = DESKV.cleat; buildHutch(true, true); cur = DESKV.flushhi; buildHutch(true, false, true); cur = DESKV.cleathi; buildHutch(true, true, true); cur = deskG;
 // LED strip under the bottom shelf (lit in evening mode, a soft glow by day)
 const ledMat = STD({ color: 0xffffff, emissive: 0xffe2b8, emissiveIntensity: 0.0, roughness: 1 });
-const LEDS = [];
-for (const [a, b] of BAYS) { B(ledMat, a + .05, b - .05, 4.27, 4.3, SD - .12, SD - .08).castShadow = false;
+const LEDS = [], LEDM = [];
+for (const [a, b] of BAYS) { LEDM.push(B(ledMat, a + .05, b - .05, 4.27, 4.3, SD - .12, SD - .08)); LEDM[LEDM.length - 1].castShadow = false;
   const L = new THREE.RectAreaLight(0xffe2b8, 0, b - a - .1, .06); L.position.set((a + b) / 2, 4.26, SD - .1); L.lookAt((a + b) / 2 + DESK_SHIFT, 0, SD - .1); cur.add(L); LEDS.push(L); }
 // optional: dimmer LED strips under the upper shelves too (they wash the shelf below)
 const LEDS_UP = [], ledUpMat = STD({ color: 0xffffff, emissive: 0xffe2b8, emissiveIntensity: 0, roughness: 1 });
@@ -390,22 +459,48 @@ opt('shelflights', 'all', () => { for (const [a, b] of BAYS) for (const y of [5.
 toggles.shelflights.all.position.x = DESK_SHIFT;
 opt('shelflights', 'bottom', () => {});
 // bay 1: cutting/handwork + pegboard; bay 2: computer; bay 3: Singer
+const PEG = new THREE.Group(); PEG.visible = false; deskG.add(PEG); cur = PEG;   // wall-mounted tools: removed   // tools mounted straight on the wall / back board above the Singer (no pegboard)   // pegboard moves out onto the back board with the hutch
 { const [c, g] = cv(512, 256); g.fillStyle = '#d9c6a4'; g.fillRect(0, 0, 512, 256); g.fillStyle = 'rgba(40,30,20,.7)'; for (let x = 8; x < 512; x += 16) for (let y = 8; y < 256; y += 16) { g.beginPath(); g.arc(x, y, 2.3, 0, 7); g.fill(); }
-  B(STD({ map: tex(c), roughness: .7 }), 1.35, 4.6, DT + .3, 4.1, 0, .05);
+  B(M.steel, 1.45, 2.0, 3.92, 3.96, .02, .05); B(M.black, 2.05, 3.05, 3.62, 3.7, .02, .06);   // steel hanging rail + magnetic knife strip for scissors
   for (const [x, y, l] of [[1.6, 3.95, 1.1], [1.75, 3.95, .9], [3.9, 3.95, 1.2]]) B(M.steel, x - .02, x + .02, y - l, y, .05, .09);    // rulers
   for (const [x, y] of [[2.2, 3.7], [2.55, 3.75], [2.9, 3.68]]) { B(M.black, x - .03, x + .03, y - .45, y, .06, .1); C(RED, .06, .06, .03, x, y - .08, .1, 12).rotation.x = Math.PI / 2; }  // scissors / tools
   B(M.oak, 3.2, 4.4, 3.2, 3.25, .05, .3); spools(3.25, 4.4, 3.25, .17); spools(3.25, 4.4, 2.75, .12); B(M.oak, 3.2, 4.4, 2.7, 2.75, .05, .3);
   { const t0 = cur; cur = BAY1_STUFF; B(STD({ color: 0x2f6b4f, roughness: .8 }), 1.4, 4.0, DT, DT + .01, .4, 2.0); B(STD({ color: 0x8c3a2f, roughness: 1 }), 2.0, 3.2, DT + .01, DT + .06, 1.0, 1.7); cur = t0; } }   // cutting mat + lamp (moves to the right bay when the Singer is on the left)
-function monitors(cx) { const sc = STD({ color: 0x2c3138, roughness: .2, metalness: .3 });   // two 24" monitors side by side + keyboard/mouse
-  for (const mx of [cx - .89, cx + .89]) { B(M.black, mx - .12, mx + .12, DT, DT + .02, .45, .75); B(M.black, mx - .03, mx + .03, DT, DT + .75, .55, .61); B(M.black, mx - .86, mx + .86, DT + .62, DT + 1.62, .62, .68); B(sc, mx - .82, mx + .82, DT + .66, DT + 1.58, .681, .685); }
-  B(M.white, cx - .68, cx + .68, DT, DT + .04, 1.15, 1.5); B(M.white, cx + .92, cx + 1.12, DT, DT + .04, 1.2, 1.45); }
+cur = deskG;
+// left bay: wall shelf of folded fabric, and a rod of hanging patterns under it (tissue sheets on clip hangers)
+const FAB = new THREE.Group(); FAB.visible = false; /* removed: no wall-mounted shelf/rod over the desk */ deskG.add(FAB); { const t0 = cur; cur = FAB; const a = UP[0] + UT + .1, b = UP[1] - .1;
+  P(a, b, 3.62, 3.68, .04, .9); for (const x of [a + .2, b - .2]) B(M.black, x - .02, x + .02, 3.3, 3.62, .04, .7);   // shelf on two steel brackets
+  let x = a + .1; while (x + .8 < b) { let y = 3.68; const n = 3 + Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) { const t = R(.07, .11); RB(STD({ color: new THREE.Color().setHSL(R(0, 1), R(.1, .45), R(.3, .75)), roughness: 1 }), x + R(-.02, .02), x + .72 + R(-.02, .02), y, y + t, .15, .8, .03); y += t; }
+    x += .82; }   // folded fabric stacks
+  rodM(V(a + .05, 3.2, .38), V(b - .05, 3.2, .38), .018, M.steel);   // hanging rod
+  for (let i = 0, px = a + .35; px < b - .3; i++, px += .3) { const z = .33 + (i % 3) * .04;
+    B(M.black, px - .14, px + .14, 3.1, 3.18, z - .015, z + .015); rodM(V(px, 3.18, z), V(px, 3.22, .38), .006, M.steel);   // clip hanger
+    B(STD({ color: new THREE.Color().setHSL(.11, R(.15, .35), R(.82, .9)), roughness: 1, transparent: true, opacity: .92 }), px - .16, px + .16, 2.7, 3.12, z - .004, z + .004); }   // tissue pattern
+  cur = t0; }
+function monitors(cx) { const scr = cur.userData.screens = [];   // your setup: two monitors on arms + the MacBook open underneath, just a mouse   // two 24" monitors side by side + keyboard/mouse
+  for (const [mx, a] of [[cx - .87, .15], [cx + .87, -.15]]) { const g = new THREE.Group(); g.position.set(mx, DT, .6); g.rotation.y = a; cur.add(g);   // toed in toward the chair, on wall arms (desk stays clear)
+    B(M.black, -.86, .86, .62, 1.62, .02, .08, g); B(M.black, -.12, .12, 1.0, 1.24, -.04, .02, g); scr.push(B(STD({ color: 0x2c3138, roughness: .2, metalness: .3, emissive: 0xffffff, emissiveIntensity: 0 }), -.82, .82, .66, 1.58, .081, .085, g));
+    B(M.black, mx - .1, mx + .1, DT + 1.0, DT + 1.24, .04, .1); rodM(V(mx, DT + 1.12, .1), V(mx, DT + 1.12, .58), .03, M.black); }
+  const alu = STD({ color: 0xb9bcc1, metalness: .6, roughness: .35 });   // MacBook, centered under the monitors
+  B(alu, cx - .5, cx + .5, DT, DT + .04, .85, 1.55); B(M.black, cx - .43, cx + .43, DT + .04, DT + .045, .9, 1.2); B(STD({ color: 0x8e9197, roughness: .4 }), cx - .15, cx + .15, DT + .04, DT + .045, 1.25, 1.45);   // base, keys, trackpad
+  const hinge = new THREE.Group(); hinge.position.set(cx, DT + .04, .86); hinge.rotation.x = -.22; cur.add(hinge); B(alu, -.5, .5, 0, .68, -.03, 0, hinge);
+  const ms = mesh(new THREE.PlaneGeometry(.92, .6), STD({ color: 0x15171a, roughness: .2, emissive: 0xffffff, emissiveIntensity: 0 }), false, false); ms.position.set(0, .35, .002); hinge.add(ms); scr.push(ms);
+  RB(M.white, cx + 1.0, cx + 1.18, DT, DT + .06, 1.15, 1.45, .03); }   // mouse
 const BAY2 = (UP[1] + UP[2] + UT) / 2, BAY3 = (UP[2] + UP[3] + UT) / 2;
 opt('singer', 'desk', () => { sewing(BAY3, DT, 1.05); monitors(BAY2); });     // computer in the middle, Singer on the right
 opt('singer', 'center', () => { sewing(BAY2, DT, 1.35); monitors(BAY3); });   // Singer in the middle, computer on the right
-opt('singer', 'left', () => { const BAY1 = (UP[0] + UP[1] + UT) / 2; sewing(BAY1, DT, 1.35); monitors(BAY2);   // Singer on the left, computer in the middle, cutting mat on the right
-  B(STD({ color: 0x2f6b4f, roughness: .8 }), BAY3 - 1.3, BAY3 + 1.3, DT, DT + .01, .4, 2.0); B(STD({ color: 0x8c3a2f, roughness: 1 }), BAY3 - .6, BAY3 + .6, DT + .01, DT + .06, 1.0, 1.7); });
-toggles.singer.desk.position.x = toggles.singer.center.position.x = toggles.singer.left.position.x = DESK_SHIFT; jar(9.0, DT, .45); jar(9.3, DT, .4, .3); 
-var CHAIRS_R = new THREE.Group(), CHAIRS_L = new THREE.Group(); deskG.add(CHAIRS_R, CHAIRS_L); { const t0 = cur; cur = CHAIRS_R; plyChair(6.61, 1.75, 0); plyChair(10.25, 1.75, 0); cur = CHAIRS_L; plyChair(2.98, 1.75, 0); plyChair(6.61, 1.75, 0); cur = t0; }   // two chairs, under whichever bays you use   // the only two chairs, pushed in
+function singerIn(cx) { sewing(cx, DT - .25, 1.35); const ped = RB(M.black, cx + .25, cx + .75, 0, .22, 1.05, 1.7, .05); ped.rotation.x = -.12; rodM(V(cx + .5, DT - .32, 1.3), V(cx + .5, .2, 1.2), .012, M.black);   // foot pedal on the floor + cord down from the lift shelf
+  jar(cx + 1.05, DT, .45); jar(cx + 1.3, DT, .4, .3); }   // flush insert plates drop into the other openings; thread jars beside the machine
+opt('singer', 'left', () => { singerIn(SGX); monitors(BAY3); });     // (old fixed layouts, unused now)
+opt('singer', 'sewleft', () => { singerIn(SGX1); monitors(BAY3); });
+// pick a bay for the Singer and a bay for the computer (1 = by the window, 3 = by the bed)
+for (const [i, cx] of BAYX.entries()) { const k = String(i + 1); opt('sew', k, () => singerIn(cx)).position.x = DESK_SHIFT; opt('pc', k, () => monitors(cx)).position.x = DESK_SHIFT; }
+opt('sew', 'off', () => {});
+opt('pc', 'off', () => {});
+toggles.singer.desk.position.x = toggles.singer.center.position.x = toggles.singer.left.position.x = toggles.singer.sewleft.position.x = DESK_SHIFT; 
+var CHAIRS_R = new THREE.Group(), CHAIRS_L = new THREE.Group(); deskG.add(CHAIRS_R, CHAIRS_L); { const t0 = cur; cur = CHAIRS_R; plyChair(6.61, 1.5, 0); plyChair(10.25, 1.5, 0); cur = CHAIRS_L; plyChair(2.98, 1.75, 0); plyChair(6.61, 1.75, 0); cur = t0; }   // two chairs, under whichever bays you use   // the only two chairs, pushed in
+const SHG = [0, 1, 2, 3].map(() => { const g = new THREE.Group(); deskG.add(g); return g; }), SHN0 = deskG.children.length;
 // shelf contents: bay 1 (by the window) sewing + plants, bay 2 cameras + DeWalt, bay 3 motorcycle tools; books only on the top shelf
 { const sh = [4.3625, 5.3625, 6.3625, 7.1825];
   const [b1, b2, b3] = BAYS, BLK = STD({ color: 0x1b1b1c, roughness: .45 }), RUB = STD({ color: 0x2a2a2a, roughness: .9 }), STEEL = M.steel;
@@ -426,7 +521,7 @@ var CHAIRS_R = new THREE.Group(), CHAIRS_L = new THREE.Group(); deskG.add(CHAIRS
   // bay 2: cameras + lenses, then DeWalt drill / impact / batteries / charger, then DeWalt cases + saw
   camera(b2[0] + .45, sh[0], .35, .35); camera(b2[0] + 1.15, sh[0], .35, .22); for (const [x, h] of [[1.75, .45], [2.05, .3], [2.35, .55], [2.65, .25]]) lens(b2[0] + x, sh[0], .45, h); RB(BLK, b2[1] - .75, b2[1] - .12, sh[0], sh[0] + .5, .15, .85, .06);
   drill(b2[0] + .5, sh[1], .5); drill(b2[0] + 1.2, sh[1], .5, true); for (let i = 0; i < 4; i++) battery(b2[0] + 1.75 + i * .27, sh[1], .5); B(BLK, b2[1] - .6, b2[1] - .15, sh[1], sh[1] + .14, .3, .75); B(YEL, b2[1] - .6, b2[1] - .15, sh[1] + .1, sh[1] + .14, .3, .45); battery(b2[1] - .38, sh[1] + .14, .55);
-  toolCase(b2[0] + .1, b2[0] + 1.4, sh[2], .1, .95, YEL); { const pm = STD({ color: 0xf1f0ec, roughness: .4 }); RB(pm, b2[0] + 1.6, b2[0] + 2.5, sh[2], sh[2] + .32, .3, 1.0, .05); const ln = C(M.black, .1, .1, .06, b2[0] + 2.05, sh[2] + .16, 1.0, 20); ln.rotation.x = Math.PI / 2; ln.position.set(b2[0] + 2.05, sh[2] + .16, 1.03); }   // projector on the shelf { const sg = C(YEL, .26, .26, .2, b2[1] - .45, sh[2], .5, 24); B(BLK, b2[1] - .55, b2[1] - .3, sh[2] + .2, sh[2] + .45, .4, .6); }
+  toolCase(b2[0] + .1, b2[0] + 1.4, sh[2], .1, .95, YEL); { const pm = STD({ color: 0xf1f0ec, roughness: .4 }); RB(pm, b2[0] + 1.6, b2[0] + 2.5, sh[2], sh[2] + .32, .3, 1.0, .05); const ln = C(M.black, .1, .1, .06, b2[0] + 2.05, sh[2] + .16, 1.0, 20); ln.rotation.x = Math.PI / 2; ln.position.set(b2[0] + 2.05, sh[2] + .16, 1.03); PROJ = ln; }   // projector on the shelf (E turns it on) { const sg = C(YEL, .26, .26, .2, b2[1] - .45, sh[2], .5, 24); B(BLK, b2[1] - .55, b2[1] - .3, sh[2] + .2, sh[2] + .45, .4, .6); }
   // bay 3: motorcycle tools
   toolCase(b3[0] + .1, b3[0] + 1.5, sh[0], .1, .9, RED); { const r = C(STD({ color: 0x5a3a24, roughness: .8 }), .16, .16, 1.0, b3[0] + 2.1, sh[0] + .16, .5, 20); r.rotation.z = Math.PI / 2; r.position.set(b3[0] + 2.1, sh[0] + .16, .5); }
   for (let i = 0; i < 7; i++) B(STEEL, b3[1] - .9 + i * .1, b3[1] - .87 + i * .1, sh[0], sh[0] + .35 + i * .05, .3, .34);
@@ -435,43 +530,99 @@ var CHAIRS_R = new THREE.Group(), CHAIRS_L = new THREE.Group(); deskG.add(CHAIRS
   toolCase(b3[0] + 1.75, b3[1] - .1, sh[2], .1, .95, DGR);
   // top shelf: books, wall to wall
   BAYS.forEach(([a, b], i) => books(i ? a + .03 : Math.max(a + .03, 1.82 - DESK_SHIFT), b - .03, sh[3], .1, .85, .76, .55, false)); }   // bay 1 books start past the soffit
+for (const o of deskG.children.slice(SHN0)) { const y = o.position.y; SHG[y < 5.33 ? 0 : y < 6.33 ? 1 : y < 7.15 ? 2 : 3].attach(o); }   // sort what's on the shelves by shelf
 
 cur = scene;
+// ---- corner nook left of the desk (x 0–1.85): wall shelves up to desk height for folded fabric, a rod up top for tissue patterns, scrap crates under the AC ----
+opt('nook', 'none', () => {});
+opt('nook', 'fabric', () => { const X0 = .02, X1 = 1.82, D = 1.35, tis = [0xf1e9d2, 0xece2c6, 0xf4eedf, 0xe9dcc0];
+  // floating shelves straight off the back wall, up to about desk height, for folded fabric (no rolls)
+  for (const y of [.35, 1.05, 1.75, 2.45]) { P(X0, X1, y - .0625, y, 0, D); }   // shelves on hidden steel rods drilled into the wall
+  for (const y of [.35, 1.05, 1.75, 2.45]) { let x = X0 + .06;
+    while (x < X1 - .45) { const w = R(.45, .6); let yy = y; const n = y > 2 ? 2 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 3);
+      for (let i = 0; i < n; i++) { const t = R(.06, .1); RB(STD({ color: new THREE.Color().setHSL(R(0, 1), R(.1, .5), R(.25, .75)), roughness: 1 }), x, x + w, yy, yy + t, .12, D - .1, .025); yy += t; }
+      x += w + .06; } }
+  // closet rod up high, from the window wall to the bookshelf, with the tissue patterns draped over clip hangers
+  rodM(V(0, 6.7, .75), V(1.84, 6.7, .75), .03, M.steel); for (const x of [.02, 1.82]) C(M.steel, .07, .07, .03, x, 6.66, .75, 16).rotation.z = Math.PI / 2;
+  for (let x = X0 + .12; x < X1 - .08; x += .13) {
+    B(M.steel, x - .006, x + .006, 6.55, 6.58, .15, 1.35); rodM(V(x, 6.58, .75), V(x, 6.74, .75), .006, M.steel);
+    B(STD({ color: tis[Math.floor(rnd() * 4)], roughness: .95, side: THREE.DoubleSide }), x - .008, x + .008, 4.75 + R(0, .2), 6.56, .2, 1.3); }
+});
+
+opt('nook', 'dress', () => { const cx = .95, cz = .9, lin = STD({ color: 0xd9cbb0, roughness: .95 });   // dress form on a tripod + a basket of scraps
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3 + .3; rodM(V(cx, .9, cz), V(cx + Math.cos(a) * .7, .02, cz + Math.sin(a) * .7), .03, M.black); }
+  rodM(V(cx, .9, cz), V(cx, 3.25, cz), .035, M.black);
+  const prof = [[0, 3.15], [.42, 3.2], [.52, 3.5], [.5, 3.8], [.4, 4.1], [.44, 4.4], [.52, 4.7], [.48, 5.0], [.36, 5.25], [.16, 5.38], [.1, 5.45], [.1, 5.62], [.13, 5.66], [0, 5.68]].map(([r, y]) => new THREE.Vector2(r, y));
+  const torso = mesh(new THREE.LatheGeometry(prof, 40), lin); torso.position.set(cx, 0, cz); torso.scale.z = .72; cur.add(torso);
+  C(M.black, .08, .08, .08, cx, 5.68, cz, 16);   // neck cap
+  rodM(V(cx - .28, 5.3, cz + .32), V(cx - .44, 4.2, cz + .3), .012, STD({ color: 0xe6c64a, roughness: .7 })); rodM(V(cx + .28, 5.3, cz + .32), V(cx + .44, 4.3, cz + .3), .012, STD({ color: 0xe6c64a, roughness: .7 }));   // tape measure round the neck
+  C(STD({ color: 0xb79b6c, roughness: 1 }), .38, .32, .8, 1.35, 0, 2.05, 20); for (let i = 0; i < 5; i++) RB(STD({ color: new THREE.Color().setHSL(R(0, 1), R(.15, .5), R(.3, .7)), roughness: 1 }), 1.1 + R(0, .2), 1.4 + R(0, .2), .7, .9 + R(0, .15), 1.85 + R(-.1, .1), 2.1 + R(0, .15), .05); });
+opt('nook', 'plant', () => { fiddle(.95, .95, 6.4); smallPlant(.45, 0, 1.9, 'pothos'); });   // tall fiddle-leaf fig catching the window light
+opt('nook', 'rolls', () => { const bk = STD({ color: 0x9c7a4c, roughness: 1, side: THREE.DoubleSide });   // fabric bolts standing in a tall basket + yardstick
+  const b = mesh(new THREE.CylinderGeometry(.62, .55, 1.6, 28, 1, true), bk); b.position.set(.9, .8, .85); cur.add(b); C(bk, .55, .55, .03, .9, 0, .85, 28);
+  for (let i = 0; i < 9; i++) { const a = i * 2.4, rr = i ? .35 : 0, x = .9 + Math.cos(a) * rr, z = .85 + Math.sin(a) * rr, h = R(3.4, 5.2);
+    const m = C(STD({ color: new THREE.Color().setHSL(R(0, 1), R(.1, .55), R(.25, .75)), roughness: 1 }), .13, .13, h, x, .05, z, 16); m.rotation.set(R(-.06, .06), 0, R(-.06, .06)); }
+  B(STD({ color: 0xe0c27a, roughness: .7 }), 1.62, 1.68, 0, 3.0, .05, .12).rotation.z = -.08; });
+opt('nook', 'ladder', () => { const g = new THREE.Group(); g.position.set(.95, 0, .95); g.rotation.x = -.15; cur.add(g);   // blanket ladder leaning on the wall, fabrics draped over the rungs
+  for (const x of [-.6, .6]) P(x - .04, x + .04, 0, 6.2, .05, .17, g);
+  for (const [i, y] of [1.2, 2.3, 3.4, 4.5, 5.6].entries()) { C(M.ply, .04, .04, 1.2, -.6, y, .11, 12, g).rotation.z = Math.PI / 2; g.children[g.children.length - 1].position.set(0, y, .11);
+    if (i < 4) { const col = new THREE.Color().setHSL(R(0, 1), R(.15, .5), R(.3, .75)), w = R(.8, 1.05); B(STD({ color: col, roughness: 1, side: THREE.DoubleSide }), -w / 2, w / 2, y - R(.7, 1.0), y + .03, .16, .2, g); B(STD({ color: col, roughness: 1 }), -w / 2, w / 2, y - R(.5, .8), y + .03, .02, .06, g); } } });
+
 // ---- your Singer table at the photo wall: same grey legs + crossbar, foot pedal, new honey ply top ----
-opt('singer', 'table', () => { const mg = new THREE.Group(); mg.position.x = DESK_SHIFT; cur.add(mg); { const t0 = cur; cur = mg; monitors(BAY2); cur = t0; } const g = new THREE.Group(); g.position.set(7.07, 0, 11.98); g.rotation.y = Math.PI; cur.add(g);
+opt('sew', 'wall', () => {    // desk openings plated over
+  const g = new THREE.Group(); g.position.set(7.07, 0, 11.98); g.rotation.y = Math.PI; cur.add(g);
   const leg = STD({ color: 0x8c8c88, metalness: .5, roughness: .5 }), t = 2.55, x1 = -2.0, x2 = 2.0, z1 = .06, z2 = 1.72;
-  P(x1, x2, t - .1, t, z1, z2, g);
+  const mint = B(STD({ color: 0x9fd1bf, roughness: .55 }), x1, x2, t - .1, t, z1, z2, g);   // your table: mint (green-blue) top, grey legs
+  const plyTop = P(x1, x2, t - .1, t, z1, z2, g); SEW_TOPS = { mint, ply: plyTop };   // or a plywood top to match the desk
   for (const lx of [x1 + .1, x2 - .2]) for (const lz of [z1 + .1, z2 - .2]) B(leg, lx, lx + .1, 0, t - .1, lz, lz + .1, g);
   B(leg, x1 + .1, x2 - .1, .45, .55, z1 + .1, z1 + .2, g); B(leg, x1 + .1, x1 + .2, .45, .55, z1 + .1, z2 - .1, g); B(leg, x2 - .2, x2 - .1, .45, .55, z1 + .1, z2 - .1, g);
   const ped = RB(M.black, -.35, .15, 0, .22, z2 - .85, z2 - .2, .05, g); ped.rotation.x = -.12; rodM(V(.6, t - .15, .5), V(-.1, .2, z2 - .5), .012, M.black, g);   // foot pedal + cord
-  const tmp = cur; cur = g; sewing(-.3, t, .95); deskLamp(1.6, t, .45, -2.0); spools(-1.85, -1.1, t, .35); cur = tmp; });
+  const tmp = cur; cur = g; sewing(-.3, t, .95); spools(-1.85, -1.1, t, .35); plyChair(-.3, 1.22, 0);
+  const lamp = deskLamp(1.55, t, .35, Math.PI + .7); SEW_LAMP = new THREE.PointLight(0xffc690, 0, 0, 2); SEW_LAMP.position.set(.8, 1.25, .3); lamp.add(SEW_LAMP); cur = tmp; });   // + a chair pulled up to it, and a lamp like the bedside one leaning over the machine
 // ---- platform bed (A): 18" platform from the desk's end panel to the wall; mattress deck lifts on gas struts (storage under the bed); separate lift-lid chest at the foot ----
-var BED_DECK, CHEST_LID;
-{ const PH = 1.5, XD = DX2 + DESK_SHIFT, X0 = 13.95, X2 = 19, ZC = 6.9, Z1 = 8.4;   // XD = desk end panel; mattress X0–X2; chest ZC–Z1
+var BED_DECK, CHEST_LID, PROJ, SEW_LAMP, SEW_TOPS; const BEDLIDS = []; const CURTS = [];   // curtains E can pull aside: { g, axis, pivot, key }
+{ const PH = 1.5, XD = DX2 + DESK_SHIFT, X0 = 13.95, X2 = 19, ZC = 6.9, Z1 = 8.4, BS0 = 2.3;   // BS0: bedside box starts past the desk   // XD = desk end panel; mattress X0–X2; chest ZC–Z1
   const T = .0625;
   // carcass: outer side against the desk, inner rail under the mattress edge, divider between bed and chest, chest front + back-of-chest
-  P(XD, XD + T, 0, PH, 0, Z1); P(X0 - T, X0, 0, PH - .08, 0, ZC); P(XD, X2, 0, PH - .08, ZC - T, ZC); P(XD, X2, 0, PH, Z1 - T, Z1);
-  P(XD + T, X0 - T, 0, .06, 0, ZC - T); P(X0, X2, 0, .06, 0, ZC - T); P(XD + T, X2, 0, .06, ZC, Z1 - T);   // bottoms
-  P(XD, X0, PH - .08, PH, 0, ZC - T);   // bedside ledge between the desk and the mattress (fixed top)
+  P(XD, XD + T, 0, PH, 0, BS0); P(X0 - T, X0, 0, PH - .08, 0, Z1); P(X0, X2, 0, PH - .08, ZC - T, ZC); P(XD, X2, 0, PH, Z1 - T, Z1);
+  P(XD + T, X0 - T, 0, .06, 0, Z1 - T); P(X0, X2, 0, .06, 0, ZC - T); P(X0, X2, 0, .06, ZC, Z1 - T);   // bottoms
+  P(XD, X0, PH - .08, PH, 0, BS0);   // bedside ledge: fixed at the head end (lamp + books), then the bedside box below
+  // ---- bedside box (13" wide x ~6' long x 16" deep inside), two compartments: two doors on the room side, two lift-up lids, open cubbies, or sealed ----
+  { const MID = 5.3, segs = [[BS0, MID], [MID, Z1 - T]], fab = c => STD({ color: c, roughness: 1 });
+    P(XD + T, X0 - T, 0, PH - .08, MID - T / 2, MID + T / 2);   // the one divider
+    // what's inside: fabric bolts lying lengthwise + a yardstick | pattern tissue rolls + rulers, a basket of cables
+    { const a = BS0 + .08, b = MID - .08, L = b - a; for (const [x, y, c] of [[XD + .33, .3, 0x2f3a48], [XD + .78, .3, 0xd7d0c2], [XD + .33, .72, 0x9b4a2b], [XD + .78, .72, 0x67683f]]) { C(fab(c), .2, .2, L, x, 0, (a + b) / 2, 16).rotation.x = Math.PI / 2; cur.children[cur.children.length - 1].position.y = y; }
+      B(STD({ color: 0xe0c27a, roughness: .7 }), XD + .15, XD + .22, .95, 1.0, a + .05, b - .05); }
+    { const a = MID + .1, b = MID + 1.7, L = b - a; for (const [x, y, c] of [[XD + .3, .25, 0xf1e9d2], [XD + .55, .25, 0xece2c6], [XD + .8, .25, 0xf4eedf], [XD + .45, .55, 0xe9dcc0]]) { C(fab(c), .12, .12, L, x, 0, (a + b) / 2, 14).rotation.x = Math.PI / 2; cur.children[cur.children.length - 1].position.y = y; }
+      for (const x of [XD + .3, XD + .7]) rodM(V(x, .9, a), V(x, .95, b), .03, M.black);
+      RB(STD({ color: 0x9c7a4c, roughness: 1 }), XD + .15, X0 - .15, .06, .6, MID + 1.9, Z1 - .2, .05); }
+    BEDLIDS.length = 0;
+    opt('bedside', 'doors', () => { P(XD, X0, PH - .08, PH, BS0, Z1 - T);   // fixed ledge on top; each compartment has a door hinged at its outer end, swinging out into the room
+      for (const [i, [a, b]] of segs.entries()) { const hz = i ? b + T : a, len = b - a - .01, sgn = i ? -1 : 1, g = new THREE.Group(); g.position.set(XD, 0, hz); cur.add(g);
+        P(0, T, .04, PH - .1, Math.min(0, sgn * len), Math.max(0, sgn * len), g); B(M.black, -.04, 0, .55, .85, sgn * (len - .12) - .02, sgn * (len - .12) + .02, g);   // door + pull by the free edge
+        BEDLIDS.push({ g, kind: 'door', axis: 'y', ang: -1.6 * sgn, y: .8, at: [XD - .4, (a + b) / 2], open: false }); } });
+    opt('bedside', 'lids', () => { P(XD, XD + T, 0, PH, BS0, Z1);   // closed side; each compartment gets a lid hinged on the mattress side
+      for (const [a, b] of segs) { const g = new THREE.Group(); g.position.set(X0, PH, a); cur.add(g); P(XD - X0, -.005, -.08, 0, .005, b - a - .005, g);
+        B(M.black, XD - X0 + .01, XD - X0 + .05, -.06, -.02, (b - a) / 2 - .25, (b - a) / 2 + .25, g); BEDLIDS.push({ g, kind: 'lid', axis: 'z', ang: -1.45, y: 1.5, at: [(XD + X0) / 2, (a + b) / 2], open: false }); } });
+    opt('bedside', 'side', () => { P(XD, X0, PH - .08, PH, BS0, Z1 - T); P(XD + T, X0 - T, .7, .76, BS0, Z1 - T); });   // ledge on top, open to the room with a mid shelf
+    opt('bedside', 'sealed', () => { P(XD, XD + T, 0, PH, BS0, Z1); P(XD, X0, PH - .08, PH, BS0, Z1 - T); }); }
   // under the bed: bins, suitcases, vacuum bags (reached by lifting the mattress deck)
   { const t0 = cur; bin(14.2, 15.6, .06, .3, 1.6, .9); bin(14.2, 15.6, .06, 1.8, 3.1, .9); RB(DGR, 15.9, 18.6, .06, .8, .4, 2.0, .08); RB(STD({ color: 0x6e7f8c, roughness: .5 }), 15.9, 18.6, .06, .7, 2.3, 4.0, .08);
     for (const z of [4.4, 5.5]) RB(STD({ color: 0xd8d2c4, roughness: 1 }), 14.3, 18.6, .06, .5, z, z + .95, .2); cur = t0; }
   // mattress deck: hinged at the head, lifts from the foot
-  BED_DECK = new THREE.Group(); BED_DECK.position.set(0, PH, 0); cur.add(BED_DECK);
+  BED_DECK = new THREE.Group(); BED_DECK.position.set(0, PH - 1 / 3, 0); cur.add(BED_DECK);   // mattress sits 4" down into the frame
   { const t0 = cur; cur = BED_DECK; P(X0, X2, -.08, 0, 0, ZC - T); P(X0 + .2, X2 - .2, -.2, -.08, ZC - .3, ZC - .2 - T);   // deck + stiffener / finger pull at the foot
     mattress(X0, 18.9, 0, .15, 6.82); cur = t0; }
   opt('bedstore', 'closed', () => {});
   opt('bedstore', 'open', () => { for (const x of [X0 + .15, X2 - .15]) rodM(V(x, .3, 1.2), V(x, PH + 1.8, 3.55), .025, M.steel); });   // gas struts
-  // chest at the foot: its own box, two lids that lift up (shoe bench when closed)
-  const XM = (XD + X2) / 2;
-  P(XM - T / 2, XM + T / 2, .06, PH - .08, ZC, Z1 - T);   // middle divider
+  // chest at the foot: one box the width of the bed, one lid that lifts up (shoe bench when closed)
   { const t0 = cur; const shoe = (x, z, c) => RB(STD({ color: c, roughness: .7 }), x, x + .35, .06, .4, z, z + .95, .1);
-    [[XD + .2, 0x1e1e1e], [XD + .65, 0xe9e6df], [XD + 1.15, 0x6b4a2f], [XD + 1.6, 0x1e1e1e], [XD + 2.05, 0x9a9a96]].forEach(([x, c]) => shoe(x, ZC + .2, c));
-    for (let i = 0; i < 3; i++) RB(STD({ color: [0x8a5a44, 0xcfc6b2, 0x45576b][i], roughness: 1 }), XM + .15, X2 - .15, .06 + i * .32, .36 + i * .32, ZC + .15, Z1 - .2, .1); cur = t0; }   // blankets
+    [[X0 + .2, 0x1e1e1e], [X0 + .65, 0xe9e6df], [X0 + 1.15, 0x6b4a2f], [X0 + 1.6, 0x1e1e1e], [X0 + 2.05, 0x9a9a96]].forEach(([x, c]) => shoe(x, ZC + .2, c));
+    for (let i = 0; i < 3; i++) RB(STD({ color: [0x8a5a44, 0xcfc6b2, 0x45576b][i], roughness: 1 }), X0 + 2.6, X2 - .15, .06 + i * .32, .36 + i * .32, ZC + .15, Z1 - .2, .1); cur = t0; }   // blankets
   CHEST_LID = [];
-  for (const [a, b] of [[XD, XM - .005], [XM + .005, X2]]) { const g = new THREE.Group(); g.position.set(0, PH, ZC); cur.add(g);
+  for (const [a, b] of [[X0 + .005, X2]]) { const g = new THREE.Group(); g.position.set(0, PH, ZC); cur.add(g);
     P(a, b, -.08, 0, 0, Z1 - ZC, g); B(M.black, (a + b) / 2 - .3, (a + b) / 2 + .3, -.06, -.02, Z1 - ZC - .01, Z1 - ZC + .02, g); CHEST_LID.push(g); }   // lid + finger-pull lip
-  gap(XD, X2, PH - .01, PH + .002, ZC - .01, ZC + .01);   // seam between the bed and the chest
+  gap(X0, X2, PH - .01, PH + .002, ZC - .01, ZC + .01); gap(X0 - .005, X0 + .005, PH - .01, PH + .002, ZC, Z1);   // seams around the chest lid
   deskLamp(13.15, PH, 0.5, -0.6); stack(13.4, PH, 1.1, 2, .5, .4);   // lamp + books right on the ledge
 }
 
@@ -542,6 +693,60 @@ opt('table', 'dinner', () => { const cx = 7.0, cz = 6.6, T = 2.5;
   C(M.ceramic, .12, .1, .4, cx + .9, T, cz - .2, 16); for (let i = 0; i < 9; i++) { const f = mesh(new THREE.SphereGeometry(.09, 10, 8), STD({ color: [0xe7a1b7, 0xf4efe6, 0xd96c6c][i % 3], roughness: .9 })); f.position.set(cx + .9 + R(-.15, .15), T + .5 + R(0, .2), cz - .2 + R(-.15, .15)); cur.add(f); }
   C(STD({ color: 0x3d1f2a, roughness: .2 }), .1, .1, .7, cx - .95, T, cz + .25, 16); });
 
+// ---- leather bean bag chair (~36" wide, 32" deep, 30" tall): M picks it up / drops it, E sits in it; spot saved per browser ----
+var BAG;
+{ const [c, g] = cv(512, 512); g.fillStyle = '#6a4127'; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 140; i++) { const x = R(0, 512), y = R(0, 512), r = R(20, 90), gr = g.createRadialGradient(x, y, 0, x, y, r), lt = rnd() < .5;
+    gr.addColorStop(0, lt ? `rgba(150,100,62,${R(.08, .22)})` : `rgba(40,22,12,${R(.08, .22)})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  g.lineCap = 'round'; for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(35,18,8,${R(.08, .2)})`; g.lineWidth = R(1, 3); g.beginPath(); const x = R(0, 512), y = R(0, 512); g.moveTo(x, y); g.quadraticCurveTo(x + R(-40, 40), y + R(-20, 20), x + R(-80, 80), y + R(-30, 30)); g.stroke(); }   // soft creases
+  const leather = new THREE.MeshPhysicalMaterial({ map: tex(c, 2, 2), roughness: .5, clearcoat: .3, clearcoatRoughness: .45 });
+  BAG = new THREE.Group(); scene.add(BAG);
+  const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const geo = new THREE.SphereGeometry(1, 96, 72), pa = geo.attributes.position;   // sphere remapped: top = seat/arms/back height map, sides bulge, flat bottom, rounded-square footprint
+  const Hm = (nx, nz) => 1.12 - .08 * Math.max(0, 1 - (nx * nx + nz * nz) * 2) + 1.35 * ss(.05, .8, nz) + .38 * ss(.45, .88, Math.abs(nx)) * (1 - ss(.05, .8, nz)) + .07 * ss(-.6, -.9, nz);
+  for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), t = Math.acos(Math.max(-1, Math.min(1, y))) / Math.PI, ph = Math.atan2(z, x);
+    const c = Math.cos(ph), sn = Math.sin(ph), rb = (Math.abs(c) ** 4 + Math.abs(sn) ** 4) ** -.25; let rho, Y;
+    if (t < .45) { rho = .9 * t / .45; Y = null; } else if (t < .9) { const q = (t - .45) / .45; rho = .9 + .1 * Math.sin(Math.PI * q); Y = (1 - q); } else { rho = .9 * (1 - (t - .9) / .1); Y = 0; }
+    const nx = rho * rb * c, nz = rho * rb * sn, edge = Hm(.9 * rb * c, .9 * rb * sn), h = Y === null ? Hm(nx, nz) : edge * Y ** .8;
+    pa.setXYZ(i, nx * 1.5, h, nz * 1.35 + .12 * ss(.3, .9, nz) * (h / 2.5) ** 2); }   // back leans back a little
+  geo.computeVertexNormals(); BAG.add(mesh(geo, leather));
+  BAG.traverse(o => o.isMesh && (o.castShadow = o.receiveShadow = true));
+  let at = [2.6, 6.6, -Math.PI / 2 - .25]; try { const v = JSON.parse(localStorage.getItem('roomBeanBag')); if (Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) at = v; } catch (e) {}
+
+  // a book in your hands when you sit in it (it's the reading chair); lives in the bag's frame so you can look around
+  BAG.userData.held = {};
+  { const g = new THREE.Group(); g.position.set(0, 2.35, -.8); g.rotation.x = 1.05; BAG.add(g); BAG.userData.held.book = g;
+    const [c, x] = cv(256, 360); x.fillStyle = '#f3ede0'; x.fillRect(0, 0, 256, 360); x.fillStyle = 'rgba(40,35,30,.55)'; for (let i = 0; i < 26; i++) x.fillRect(22, 24 + i * 12.5, i % 9 === 8 ? R(60, 150) : R(190, 212), 4);
+    const pg = STD({ map: tex(c), roughness: .9, emissive: 0xffffff, emissiveMap: tex(c), emissiveIntensity: .18 }), cover = STD({ color: 0x2f4a3a, roughness: .7 });
+    for (const sd of [-1, 1]) { const h = new THREE.Group(); h.rotation.z = -sd * .14; g.add(h); B(cover, sd < 0 ? -.5 : 0, sd < 0 ? 0 : .5, -.02, 0, -.36, .36, h); B(STD({ color: 0xece5d4, roughness: 1 }), sd < 0 ? -.47 : 0, sd < 0 ? 0 : .47, 0, .05, -.34, .34, h);
+      const pl = mesh(new THREE.PlaneGeometry(.44, .64), pg, false, false); pl.rotation.x = -Math.PI / 2; pl.position.set(sd * .235, .052, 0); h.add(pl); } }
+  for (const g of Object.values(BAG.userData.held)) g.visible = false;
+  BAG.position.set(at[0], 0, at[1]); BAG.rotation.y = at[2]; if (at[1] < 2.4) BAG.scale.y = .88; SEATS.push({ g: BAG, y: .6, bag: true }); }
+
+// ---- tan room-divider curtain, wall to wall along the bed platform's edge: hangs to the platform top over the bed, to the floor past it ----
+function dividerCurtain(z1, len, open) { const X = 12.92, mat = STD({ color: 0xc8ab82, roughness: 1, side: THREE.DoubleSide }), seg = Math.round(len / .04);
+  B(M.steel, X - .05, X + .05, 7.93, 8, .05, 11.93);   // ceiling track, end to end
+  const geo = new THREE.PlaneGeometry(len, 1, seg, 1), pa = geo.attributes.position, per = open ? .16 : .42, amp = open ? .09 : .065;
+  for (let i = 0; i < pa.count; i++) { const u = pa.getX(i) + len / 2, z = z1 + u, top = pa.getY(i) > 0; pa.setXYZ(i, amp * Math.sin(u / per * Math.PI * 2), top ? 7.9 : (z < 8.45 ? 1.55 : .05), z); }   // pleats
+  geo.computeVertexNormals(); const m = mesh(geo, mat); m.position.x = X; cur.add(m);
+  for (let z = z1 + .1; z < z1 + len; z += per) C(M.steel, .03, .03, .04, X, 7.88, z, 8); }   // carriers in the track
+opt('divider', 'closed', () => dividerCurtain(.08, 11.82, false));
+opt('divider', 'open', () => dividerCurtain(.08, 1.6, true));   // pulled back against the wall by the desk end
+opt('divider', 'none', () => {});
+// ---- or: the same tan curtain on an L-shaped ceiling track hugging the bed (open side + foot), down to the platform top ----
+function pleatPath(pts, per, amp, y0, y1, mat) { const segs = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); segs.push([pts[i - 1], pts[i], tot, l]); tot += l; }
+  const n = Math.round(tot / .04), pos = [], idx = [];
+  for (let k = 0; k <= n; k++) { const u = tot * k / n, [a, b, u0, l] = segs.find(([, , u0, l]) => u <= u0 + l + 1e-6), t = (u - u0) / l, dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, o = amp * Math.sin(u / per * Math.PI * 2);
+    const x = a[0] + (b[0] - a[0]) * t - dz * o, z = a[1] + (b[1] - a[1]) * t + dx * o; pos.push(x, y1, z, x, y0, z); if (k) { const q = 2 * (k - 1); idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); cur.add(mesh(geo, mat)); }
+const BCX = 13.76, BCZ = 7.05;   // track: along the bed's open side, round the corner, across the foot to the wall
+function bedCurtain(open) { const mat = STD({ color: 0xc8ab82, roughness: 1, side: THREE.DoubleSide });
+  B(M.steel, BCX - .04, BCX + .04, 7.93, 8, .05, BCZ); B(M.steel, BCX, 18.95, 7.93, 8, BCZ - .04, BCZ + .04);
+  if (!open) pleatPath([[BCX, .08], [BCX, BCZ], [18.92, BCZ]], .42, .065, 1.56, 7.9, mat);
+  else { pleatPath([[BCX, .08], [BCX, .95]], .14, .09, 1.56, 7.9, mat); pleatPath([[18.05, BCZ], [18.92, BCZ]], .14, .09, 1.56, 7.9, mat); } }   // pulled back to the head wall and the far wall
+opt('divider', 'around', () => bedCurtain(false));
+opt('divider', 'aroundopen', () => bedCurtain(true));
+
 // ---- entry: jackets on hooks by the front door, mirror next to the closet ----
 { P(19.5, 22.3, 5.15, 5.5, 11.93, 11.98);
   const coats = [[0x1c1c1c, 1.0], [0x5d6247, .85], [0xb59a74, 1.05], [0x2f3e57, .9], [0xe6e1d6, .75]];
@@ -578,7 +783,7 @@ opt('closet', 'doors', () => { const d = STD({ color: 0xf6f5f2, roughness: .5 })
   B(M.steel, 12.86, 17.46, 6.84, 6.9, 11.8, 11.98); B(d, 12.86, 15.25, 0.02, 6.84, 11.92, 11.97); B(d, 15.07, 17.46, 0.02, 6.84, 11.84, 11.89);
   B(M.steel, 15.1, 15.15, 2.6, 3.6, 11.97, 11.99); B(M.steel, 15.17, 15.22, 2.6, 3.6, 11.81, 11.84); });
 for (const [k, col] of [['white', 0xf4f2ec], ['rust', 0x9b4a2b], ['olive', 0x67683f]])
-  opt('closet', k, () => { B(M.black, 12.7, 17.62, 6.88, 6.92, 11.84, 11.88); curtainPanel(12.72, 17.6, 11.78, col); });
+  opt('closet', k, () => { B(M.black, 12.86, 17.46, 6.88, 6.92, 12.2, 12.24); const g = new THREE.Group(), t = cur; cur.add(g); cur = g; curtainPanel(12.9, 17.42, 12.18, col); cur = t; CURTS.push({ g, axis: 'x', pivot: 12.9, key: 'closet' }); });   // rod + curtain set inside the opening, behind the wall face
 
 // ---- wall across from the desk: one big print, or ~20 of your photos ----
 opt('wall', 'none', () => {});
@@ -626,7 +831,7 @@ function projector() { const pm = STD({ color: 0xf1f0ec, roughness: .4 }); RB(pm
 const paper = STD({ color: 0xf8f8f6, roughness: .95, side: THREE.DoubleSide });
 opt('screen', 'none', () => {});
 opt('screen', 'up', () => { screenCase(); });
-opt('screen', 'down', () => { screenCase(); projector();   // pulled down, projector image on it
+opt('screen', 'down', () => { screenCase();   // pulled down, the shelf projector's image on it
   B(paper, BX1, BX2, 3.7, 7.7, BZ, BZ + .02); B(M.black, BX1 - .05, BX2 + .05, 3.63, 3.71, BZ - .02, BZ + .04);
   const img = picTex('p11'), m = new THREE.Mesh(new THREE.PlaneGeometry(5.9, 3.32), STD({ map: img, emissiveMap: img, emissive: 0xffffff, emissiveIntensity: .55, roughness: .9 }));
   m.rotation.y = Math.PI; m.position.set((BX1 + BX2) / 2, 5.55, BZ - .005); cur.add(m); });
@@ -644,6 +849,16 @@ opt('screen', 'sweep', () => { screenCase();   // rolled all the way out: wall, 
     rodM(V(0, 1.6, 0), V(0, 5.6, 0), .03, M.black, g); RB(M.black, -1.0, 1.0, 4.9, 6.3, -.55, .05, .05, g);
     B(STD({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .9, roughness: 1 }), -.95, .95, 4.95, 6.25, -.57, -.55, g); } });
 
+// ---- outside skin: your apartment's exterior walls in the tower's facade color (Lambert, so the window softboxes don't halo it), slab edges included ----
+{ const skin = new THREE.MeshLambertMaterial({ color: 0xcdbfa8 });
+  const run = (x1, x2, z1, z2, holes) => { let at = z1; const pc = [];
+    for (const [a, b, y1, y2] of holes) { if (a > at) pc.push([at, a, -1, H + 1]); pc.push([a, b, -1, y1], [a, b, y2, H + 1]); at = b; }
+    if (at < z2) pc.push([at, z2, -1, H + 1]);
+    for (const [a, b, y1, y2] of pc) if (y2 > y1) B(skin, x1, x2, y1, y2, a, b, scene); };
+  run(-.62, -T, -0.85, 8.28, [[WIN[0], WIN[1], SILL, HEAD]]); B(skin, -.62, -.15, -.3, .01, 23.3, 29.9, scene); B(skin, -.62, -.15, -.3, .01, 8.28, 11.5, scene); B(skin, -2.65, -.43, -1, H + 1, -0.9, -0.85, scene);   // floor-slab edge band; end cap on the neighbor's column   // + return back to the recessed neighbor   // a hair proud of the ceiling slab so its edge doesn't poke out                       // main room: the big window
+  run(-.18, -.15, 8.28, 29.9, [[13.6, 17.2, 3.0, 6.9], [17.2, 19.9, 0, 7.0]]);            // kitchen window + balcony door
+  B(skin, -.43, -.15, -1, H + 1, 8.25, 8.31, scene); B(skin, -.43, -.15, H - .1, H + 1, 8.28, 29.9, scene); }   // + cap over the ceiling edge above the balcony                               // the little return where the two wall planes meet
+
 // ================= kitchen (kept as is) =================
 cur = scene;
 const WALLS_K = (x1, x2, z1, z2, y1 = 0, y2 = H) => B(M.wall, x1, x2, y1, y2, z1, z2);
@@ -653,10 +868,14 @@ WALLS_K(-0.15, 7.48, 25.6, 25.9); WALLS_K(6.83, 7.48, 12.33, 24.08); WALLS_K(4.7
   B(F, x1, x2, 3.0, 3.15, 13.6, 17.2); B(F, x1, x2, 6.75, 6.9, 13.6, 17.2); B(F, x1, x2, 3.0, 6.9, 13.6, 13.75); B(F, x1, x2, 3.0, 6.9, 17.05, 17.2); B(F, x1, x2, 3.0, 6.9, 15.33, 15.47); B(F, x1, x2, 4.88, 5.02, 13.6, 17.2);
   const g = mesh(new THREE.PlaneGeometry(3.6, 3.9), M.glass, false, false); g.rotation.y = Math.PI / 2; g.position.set(-0.06, 4.95, 15.4); scene.add(g);
   B(M.black, -0.15, 0.2, 0, 7.0, 17.2, 17.3); B(M.black, -0.15, 0.2, 0, 7.0, 19.8, 19.9); B(M.black, -0.15, 0.2, 6.9, 7.0, 17.2, 19.9);
-  const gl = mesh(new THREE.PlaneGeometry(1.3, 6.6), M.glass, false, false); gl.rotation.y = Math.PI / 2; gl.position.set(0.0, 3.45, 18.0); scene.add(gl); B(M.black, -0.04, 0.04, 0.05, 6.85, 17.35, 17.42); }
+  }
+var BAL_DOOR = new THREE.Group(); BAL_DOOR.position.set(0, 0, 19.78); scene.add(BAL_DOOR);   // glass door, hinged at the far jamb, swings out onto the balcony
+{ const g = BAL_DOOR, W = 2.47; B(M.black, -.05, .05, .02, 6.88, -W, -W + .08, g); B(M.black, -.05, .05, .02, 6.88, -.08, 0, g); B(M.black, -.05, .05, 6.8, 6.88, -W, 0, g); B(M.black, -.05, .05, .02, .35, -W, 0, g);   // full width of the opening
+  const gl = mesh(new THREE.PlaneGeometry(W - .16, 6.45), M.glass, false, false); gl.rotation.y = Math.PI / 2; gl.position.set(0, 3.57, -W / 2); g.add(gl); B(M.steel, .05, .12, 3.2, 3.9, -W + .15, -W + .2, g); B(M.steel, -.12, -.05, 3.2, 3.9, -W + .15, -W + .2, g); }
 B(radMat, 0.2, 0.85, 0.3, 2.4, 13.75, 16.3); for (let i = 0; i < 11; i++) B(finM, 0.85, 0.86, 1.0, 2.2, 13.95 + i * 0.21, 14.05 + i * 0.21);
 B(M.oak, 0.2, 1.75, 2.92, 3.0, 13.65, 17.2); B(M.oak, 0.2, 1.75, 0, 2.92, 17.12, 17.2);
 smallPlant(0.9, 3.0, 14.3, 'leafy');
+plyChair(1.55, 14.55, Math.PI / 2); plyChair(1.55, 16.25, Math.PI / 2);   // two chairs tucked under the window table, facing out
 { const cab = STD({ color: 0xf5f4f0, roughness: .45 }), seam = STD({ color: 0xcfccc5, roughness: .8 });
   // fridge, with a cabinet over it and a tall cabinet to its left
   B(cab, 4.42, 6.8, 0, 5.75, 13.8, 16.0); B(seam, 4.41, 4.42, 3.55, 3.58, 13.85, 15.95); B(M.steel, 4.36, 4.41, 3.8, 5.1, 15.75, 15.82); B(M.steel, 4.36, 4.41, 1.6, 3.2, 15.75, 15.82);
@@ -685,8 +904,41 @@ const PW = 3.7, PH2 = 2.6, PCX = 2.4, PCY = 5.15;
   for (const [x, y] of [[880, 360], [930, 350]]) { g.fillStyle = '#e07aa6'; g.fillRect(x, y, 30, 80); g.beginPath(); g.arc(x + 15, y - 10, 16, 0, 7); g.fill(); }
   const pm = STD({ map: tex(c), roughness: .85 }), side = STD({ color: 0xece6da, roughness: .9 });
   const m = mesh(new THREE.BoxGeometry(PW, PH2, 0.1), [side, side, side, side, side, pm]); m.position.set(PCX, PCY, 25.55); cur.add(m); } }
+
+// ---- bathroom: 1" white mosaic floor, white subway tile 4 ft up (full height round the tub), pedestal sink + mirror, shower curtain on a rod across the tub ----
+var BATH_FLOOR = (() => { const [c, g] = cv(256, 256), n = 8, s = 256 / n; g.fillStyle = '#b9b6ae'; g.fillRect(0, 0, 256, 256);   // 8 tiles = 8" per repeat
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const l = R(91, 97); g.fillStyle = `hsl(40,8%,${l}%)`; g.fillRect(i * s + 2, j * s + 2, s - 4, s - 4); } return c; })();
+{ const [c, g] = cv(256, 128); g.fillStyle = '#c9c6bf'; g.fillRect(0, 0, 256, 128);   // 3x6 subway, running bond: 12" x 6" per repeat
+  for (let r = 0; r < 2; r++) for (let k = -1; k < 3; k++) { const x = k * 128 + (r ? 64 : 0), l = R(93, 98); g.fillStyle = `hsl(40,6%,${l}%)`; g.fillRect(x + 2, r * 64 + 2, 124, 60); }
+  const sub = (len, h) => STD({ map: tex(c, len, h * 2), roughness: .2 }), cap = STD({ color: 0xf4f3ef, roughness: .25 });
+  const wallX = (x, z1, z2, h, d) => { const m = mesh(new THREE.PlaneGeometry(z2 - z1, h), sub(z2 - z1, h)); m.rotation.y = d * Math.PI / 2; m.position.set(x, h / 2, (z1 + z2) / 2); scene.add(m); B(cap, x - .03, x + .03, h, h + .08, z1, z2).position.x = x + d * .025; };
+  const wallZ = (z, x1, x2, h, d) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, h), sub(x2 - x1, h)); if (d < 0) m.rotation.y = Math.PI; m.position.set((x1 + x2) / 2, h / 2, z); scene.add(m); B(cap, x1, x2, h, h + .08, z - .03, z + .03).position.z = z + d * .025; };
+  wallX(8.845, 19.1, 23.7, 4, 1); wallX(13.735, 19.1, 23.7, 4, -1);   // side walls to 4 ft
+  wallX(8.845, 23.7, 26.3, 6.8, 1); wallX(13.735, 23.7, 26.3, 6.8, -1); wallZ(26.295, 8.84, 13.74, 6.8, -1);   // tub surround to 6'10"
+  wallZ(19.105, 8.84, 11.25, 4, 1); wallZ(19.105, 13.25, 13.74, 4, 1);   // either side of the door
+  // tub: hollow it out (dark water-free basin) + shower head and valve on the end wall
+  B(STD({ color: 0xeeeeea, roughness: .15 }), 9.15, 13.4, 1.0, 1.61, 23.95, 26.05); B(M.steel, 9.0, 9.2, 5.9, 6.0, 24.95, 25.05); C(M.steel, .2, .12, .1, 9.32, 5.82, 25.0, 20); C(M.steel, .12, .12, .06, 8.9, 3.6, 25.0, 20).rotation.z = Math.PI / 2;
+  rodM(V(8.84, 1.5, 25.0), V(9.25, 1.5, 25.0), .04, M.steel);   // spout
+  // shower curtain: rod across the front of the tub, curtain half drawn
+  rodM(V(8.84, 6.75, 23.72), V(13.74, 6.75, 23.72), .025, M.steel);
+  { const mat = STD({ color: 0xf2efe8, roughness: .95, side: THREE.DoubleSide }), x1 = 10.6, x2 = 13.7, len = x2 - x1, seg = Math.round(len / .04), geo = new THREE.PlaneGeometry(len, 1, seg, 1), pa = geo.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const u = pa.getX(i) + len / 2, top = pa.getY(i) > 0; pa.setXYZ(i, x1 + u, top ? 6.7 : 1.75, 23.72 + .06 * Math.sin(u / .35 * Math.PI * 2)); }
+    geo.computeVertexNormals(); scene.add(mesh(geo, mat)); for (let x = x1 + .05; x < x2; x += .35) C(M.steel, .04, .04, .02, x, 6.72, 23.72, 10).rotation.x = Math.PI / 2;
+    const bunch = mesh(new THREE.CylinderGeometry(.14, .18, 4.95, 14), mat); bunch.position.set(9.05, 4.22, 23.72); scene.add(bunch); }   // other half bunched at the shower-head end
+  // pedestal sink + mirror on the same (west) wall, just past the toilet
+  const sg = new THREE.Group(); sg.position.set(8.84, 0, 21.95); sg.rotation.y = Math.PI / 2; scene.add(sg); const cer = STD({ color: 0xf7f6f2, roughness: .2 });
+  C(cer, .2, .26, 2.45, 0, 0, .55, 20, sg); RB(cer, -.85, .85, 2.45, 2.85, .02, 1.55, .12, sg); B(STD({ color: 0xe9e8e3, roughness: .1 }), -.62, .62, 2.6, 2.86, .25, 1.3, sg);   // pedestal, basin, bowl
+  C(M.steel, .05, .05, .45, 0, 2.85, .18, 12, sg); rodM(V(0, 3.25, .18), V(0, 3.25, .5), .035, M.steel, sg); for (const x of [-.4, .4]) C(M.steel, .05, .06, .12, x, 2.85, .18, 10, sg);   // faucet + handles
+  const mg = new THREE.Group(); mg.position.set(0, 3.55, 0); sg.add(mg); framedMirror(mg, 1.9, 2.6, M.black, .07, 384);
+  B(M.black, -1.35, -1.1, 4.0, 4.05, .02, .35, sg); RB(STD({ color: 0xcfd7d9, roughness: .9 }), -1.32, -1.12, 3.0, 4.0, .05, .3, .03, sg); C(M.ceramic, .08, .07, .3, .6, 2.85, .3, 12, sg); }   // towel bar + hand towel, soap bottle
+// toilet in the near-right corner as you walk in (west wall, by the door wall), sittable
+{ const g = new THREE.Group(); g.position.set(9.52, 0, 20.0); g.rotation.y = -Math.PI / 2; scene.add(g); const cer = STD({ color: 0xf7f6f2, roughness: .25 });
+  C(cer, .32, .26, 1.25, 0, 0, .05, 24, g).scale.z = 1.35; const bowl = C(cer, .52, .4, .14, 0, 1.25, -.1, 28, g); bowl.scale.z = 1.3;
+  C(STD({ color: 0xffffff, roughness: .35 }), .5, .5, .05, 0, 1.39, -.1, 28, g).scale.z = 1.3;   // seat
+  RB(cer, -.75, .75, 1.6, 3.0, .45, .65, .06, g); B(cer, -.6, .6, 1.25, 1.6, .5, .62, g); B(cer, -.8, .8, 2.95, 3.05, .4, .68, g); B(M.steel, .4, .55, 2.75, 2.82, .38, .42, g);   // tank + flush handle
+  SEATS.push({ g, y: 1.42, fixed: true, label: 'Sit on toilet' }); }
 // hall, bath, entry volumes
-{ const W = WALLS_K; B(STD({ map: tex(speckle('#ecebe7', 4000, .1, 256), 3, 4), roughness: .35 }), 8.84, 13.74, 0.002, 0.004, 19.1, 26.3);
+{ const W = WALLS_K; B(STD({ map: tex(BATH_FLOOR, 4.9 * 1.5, 7.2 * 1.5), roughness: .4 }), 8.84, 13.74, 0.002, 0.004, 18.95, 26.3);
   W(7.48, 9.4, 18.77, 19.1); B(M.wall, 9.23, 9.4, 6.9, H, 12.33, 18.77); W(7.3, 7.6, 12.33, 18.77);   // hall closet: back wall, opening onto the hallway
   W(12.35, 12.86, 12.33, 14.48); W(12.35, 13.81, 14.23, 14.48); W(13.81, 14.1, 14.23, 19.1);
   W(9.23, 11.25, 18.77, 19.1); W(13.25, 14.1, 18.77, 19.1); B(M.wall, 11.25, 13.25, 6.9, H, 18.77, 19.1);
@@ -694,10 +946,28 @@ const PW = 3.7, PH2 = 2.6, PCX = 2.4, PCY = 5.15;
   W(12.86, 17.8, 14.23, 14.53); W(17.46, 17.8, 12.33, 14.53);
   W(19, 23.1, 6.73, 7.03); W(17.46, 23.1, 11.98, 12.3); W(22.8, 23.1, 7.03, 8.6); W(22.8, 23.1, 11.6, 11.98); B(M.wall, 22.8, 23.1, 6.9, H, 8.6, 11.6);
   B(STD({ color: 0xf3f2ee, roughness: .5 }), 22.72, 22.8, 0, 6.9, 8.6, 11.6); C(STD({ color: 0xb08a4a, metalness: .9, roughness: .35 }), 0.05, 0.05, 0.12, 22.66, 3.2, 11.2, 10);
-  B(M.white, 19.35, 22.8, 0, 6.9, 8.38, 8.43); B(M.wall, 19.35, 22.8, 6.9, H, 8.38, 8.45);
-  const X1 = -3.6, X2 = -0.15, Z1 = 10.2, Z2 = 20.3; B(STD({ map: tex(speckle('#bdbab3', 6000)), roughness: .95 }), X1, X2, -0.25, 0, Z1, Z2);
+  B(M.wall, 19.35, 22.8, 6.9, H, 8.38, 8.45);
+  // entry closet by the front door (X 19.35–22.8, Z 7.03–8.38), open: 4 evenly spaced white shelves; left to right as you face it:
+  // helmets, scarves, gloves up top, keys + backpacks below, shoes on the floor + a low rack halfway up to the first shelf
+  { const wh = STD({ color: 0xf6f5f1, roughness: .6 }), X0 = 19.37, X1 = 22.78, Z0 = 7.04, Z1 = 8.36, SH = [1.38, 2.76, 4.14, 5.52];
+    const col = (h, s, l) => STD({ color: new THREE.Color().setHSL(h, s, l), roughness: .9 });
+    for (const y of SH) B(wh, X0, X1, y - .06, y, Z0, Z1);
+    for (const [x, c] of [[19.8, 0x151515], [20.45, 0xe9e6df]]) { const h = mesh(new THREE.SphereGeometry(.34, 24, 16, 0, Math.PI * 2, 0, Math.PI * .62), STD({ color: c, roughness: .25, metalness: .3 })); h.position.set(x, SH[3] + .12, 7.7); cur.add(h); }
+    for (let i = 0; i < 2; i++) { let yy = SH[3]; for (let k = 0; k < 4; k++) { const t = R(.06, .09); RB(col(R(0, 1), R(.1, .45), R(.25, .7)), 20.95 + i * .5, 21.4 + i * .5, yy, yy + t, 7.25, 8.15, .03); yy += t; } }   // scarves
+    for (let i = 0; i < 3; i++) { const m = col(R(0, 1), R(0, .3), R(.1, .45)); for (const d of [0, .18]) RB(m, 22.0 + i * .24, 22.2 + i * .24, SH[3] + d * .4, SH[3] + .07 + d * .4, 7.35 + d, 7.8 + d, .03); }   // gloves
+    B(STD({ color: 0x8a6a4a, roughness: .7 }), 19.5, 20.1, SH[2], SH[2] + .06, 7.5, 8.05); for (const [x, z] of [[19.65, 7.65], [19.85, 7.8], [19.98, 7.6]]) { B(M.steel, x - .05, x + .05, SH[2] + .06, SH[2] + .08, z - .02, z + .1); B(M.black, x - .03, x + .03, SH[2] + .06, SH[2] + .1, z + .1, z + .18); }   // key tray right below the helmets; the two shelves above the shoe rack stay empty
+    const pack = (x, y, c, w = .8, h = 1.0) => { const m = STD({ color: c, roughness: .85 }); RB(m, x, x + w, y, y + h * .9, 7.25, 8.0, .1); RB(m, x + .12, x + w - .12, y + .1, y + h * .5, 7.95, 8.2, .06); B(M.black, x + w / 2 - .12, x + w / 2 + .12, y + h * .9 - .02, y + h * .9 + .06, 7.55, 7.7); };
+    pack(20.3, SH[2], 0x1e1e1e); pack(21.2, SH[2], 0x2f3a48); pack(22.0, SH[2], 0x6b5a3e, .72, .95);
+    B(wh, X0, X1, .65, .69, 7.15, 8.3); for (const x of [X0 + .02, X1 - .06]) B(wh, x, x + .04, 0, .65, 8.22, 8.26);   // shoe rack, halfway to the first shelf
+    for (const y of [0, .69]) for (let x = 19.5; x < 22.4; x += .55) { const m = col(R(0, 1), R(0, .4), [R(.08, .2), R(.75, .92), R(.3, .55)][Math.floor(rnd() * 3)]);
+      RB(m, x, x + .2, y, y + .28, 7.25, 8.2, .08); RB(m, x + .24, x + .44, y, y + .28, 7.25, 8.2, .08); } }
+  const X1 = -6.3, X2 = -0.15, Z1 = 11.5, Z2 = 23.3; B(STD({ map: tex(speckle('#bdbab3', 6000)), roughness: .95 }), X1, X2, -0.25, 0, Z1, Z2);
   }
 
+opt('hallcloset', 'curtain', () => { B(M.black, 9.27, 9.31, 6.88, 6.92, 12.42, 18.68);   // white curtain on a ceiling rod across the hall-closet opening
+  const mat = STD({ color: 0xf4f2ec, roughness: 1, side: THREE.DoubleSide }), z1 = 12.44, z2 = 18.66, n = Math.round((z2 - z1) / .16), w = (z2 - z1) / n;
+  const g = new THREE.Group(); cur.add(g); CURTS.push({ g, axis: 'z', pivot: z1, key: 'hall' });
+  for (let i = 0; i < n; i++) B(mat, 9.25 - .02 + (i % 2) * .07, 9.25 + .02 + (i % 2) * .07, .06, 6.84, z1 + i * w, z1 + (i + 1) * w + .02, g); });
 // ---- hall closet (X 7.6–9.23, Z 12.4–18.7, opens onto the hallway): closed sliding doors, or open and full ----
 { const sh = STD({ color: 0xf3f2ee, roughness: .7 }); for (const y of [5.45, 6.35]) B(sh, 7.6, 9.15, y, y + .06, 12.4, 18.7); }
 opt('hallcloset', 'closed', () => { const d = STD({ color: 0xf6f5f2, roughness: .5 }); B(M.steel, 9.22, 9.4, 6.84, 6.9, 12.4, 18.7);
@@ -719,16 +989,16 @@ opt('hallcloset', 'open', () => { const d = STD({ color: 0xf6f5f2, roughness: .5
 
 // ---- balconies up and down the tower face (yours is the real one; the rest are stacked copies) ----
 { const slab = STD({ map: tex(speckle('#bdbab3', 6000)), roughness: .95 }), parts = [];
-  const X1 = -3.6, X2 = -0.15, Z1 = 10.2, Z2 = 20.3;
+  const X1 = -6.3, X2 = -0.15, Z1 = 11.5, Z2 = 23.3;   // top of the projecting stack beside the kitchen door (from the tower model)
   const box = (x1, x2, y1, y2, z1, z2) => { const g = new THREE.BoxGeometry(x2 - x1, y2 - y1, z2 - z1); g.translate((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2); return g; };
   const rail = [box(X1, X1 + .12, 3.4, 3.5, Z1, Z2), box(X1, X2, 3.4, 3.5, Z1, Z1 + .12), box(X1, X2, 3.4, 3.5, Z2 - .12, Z2)];
   for (let z = Z1; z <= Z2 + .01; z += .33) rail.push(box(X1 + .03, X1 + .07, 0, 3.4, z - .02, z + .02));
   for (let x = X1 + .33; x < X2; x += .33) { rail.push(box(x - .02, x + .02, 0, 3.4, Z1 + .03, Z1 + .07)); rail.push(box(x - .02, x + .02, 0, 3.4, Z2 - .07, Z2 - .03)); }
   const railGeo = mergeGeometries(rail), slabGeo = box(X1, X2, -.25, 0, Z1, Z2);
-  const spots = []; const FL = 9.5, below = Math.floor(FLOOR_ELEV / FL) - 1, above = Math.max(1, Math.floor((276 - FLOOR_ELEV) / FL) - 1);
-  for (const dz of [-57, 0, 57]) for (let k = -below; k <= above; k++) if (!(k === 0 && dz === 0)) spots.push([0, k * FL, dz]);
+  const spots = []; const FL = 9.5, below = Math.floor(FLOOR_ELEV / FL) - 1;   // only your floor and below: nothing above the apartment
+  for (const dz of [-57, 0, 57]) for (let k = -below; k <= 0; k++) if (!(k === 0 && dz === 0)) spots.push([0, k * FL, dz]);
   const inst = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, spots.length), M4 = new THREE.Matrix4(); spots.forEach((o, i) => m.setMatrixAt(i, M4.makeTranslation(...o))); m.castShadow = m.receiveShadow = false; scene.add(m); };
-  inst(slabGeo, slab); inst(railGeo, M.black);
+  // (stacked copies dropped: the tower model's projecting column below you is the balcony stack)
   // your own balcony: full railing all the way round
   const mine = new THREE.Mesh(railGeo, M.black); mine.castShadow = true; scene.add(mine); }
 
@@ -741,13 +1011,23 @@ for (const [zc, w, h, y] of [[4.78, 5.75, 3.9, 4.95], [15.4, 3.6, 3.9, 4.95], [1
   const a = new THREE.RectAreaLight(0xf1f5fa, 6, w, h); a.position.set(-0.6, y, zc); a.lookAt(10, y, zc); scene.add(a); WINLIGHTS.push(a); }
 // evening-only lamps
 const EVE = [], GLOW = STD({ color: 0xffffff, emissive: 0xffd9a8, emissiveIntensity: 0, roughness: .6 });
-for (const [x, z] of [[17.4, 10.0], [11.0, 16.2], [3.2, 19.0]]) { const d = mesh(new THREE.SphereGeometry(.42, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), GLOW, false, false); d.scale.y = .35; d.rotation.x = Math.PI; d.position.set(x, H, z); scene.add(d); }   // flush ceiling fixtures
-for (const [x, y, z, I] of [[17.4, 7.5, 10.0, 22], [11.0, 7.5, 16.2, 15], [3.2, 7.5, 19.0, 22], [13.6, 2.85, .8, 12]]) { const L = new THREE.PointLight(0xffc690, 0, 0, 2); L.position.set(x, y, z); scene.add(L); EVE.push([L, I]); }   // ceiling: by the mirror, hallway, kitchen; bed lamp
+
+// every light is its own switch (E): on = null follows the time of day, true/false = you flipped it
+const LIGHTS = [];
+for (const [name, x, y, z, I, dome] of [['ceiling light', 17.4, 7.5, 10.0, 22, 1], ['hall light', 11.0, 7.5, 16.2, 15, 1], ['kitchen light', 3.2, 7.5, 19.0, 22, 1], ['bathroom light', 11.3, 7.5, 21.5, 14, 1], ['bed lamp', 13.6, 2.85, .8, 12, 0]]) {
+  const L = new THREE.PointLight(0xffc690, 0, 0, 2); L.position.set(x, y, z); scene.add(L); let gm = null;
+  if (dome) { gm = GLOW.clone(); const d = mesh(new THREE.SphereGeometry(.42, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), gm, false, false); d.scale.y = .35; d.rotation.x = Math.PI; d.position.set(x, H, z); scene.add(d); }   // flush ceiling fixture
+  LIGHTS.push({ name, at: [x, z], y: dome ? H : 2.6, on: null, def: day => !day, set: on => { L.intensity = on ? I : 0; if (gm) gm.emissiveIntensity = on ? 2.4 : 0; } }); }
+LIGHTS.push({ name: 'shelf lights', at: [6.6, .9], y: 4.3, on: null, def: () => true, set: (on, day) => {   // LED strips under the desk shelves
+  LEDS.forEach(L => L.intensity = on ? (day ? 30 : 55) : 0); LEDS_UP.forEach(L => L.intensity = on ? (day ? 5 : 9) : 0); ledUpMat.emissiveIntensity = on ? (day ? .9 : 1.4) : 0; ledMat.emissiveIntensity = on ? (day ? 2.4 : 3.2) : 0; } });
+LIGHTS.push({ name: 'sewing lamp', at: () => { SEW_LAMP.getWorldPosition(_v); return [_v.x, _v.z]; }, y: 3.8, ok: () => state.sew === 'wall', on: null, def: day => !day, set: on => SEW_LAMP.intensity = on ? 10 : 0 });
+const _v = new THREE.Vector3();
+function applyLights() { const day = state.time === 'day'; for (const l of LIGHTS) l.set(l.on ?? l.def(day), day); dirty(); }
 function setTime(k) { const day = k === 'day';
   SKY.forEach(L => L.intensity = day ? 0.7 : 0); WINLIGHTS.forEach(a => a.intensity = day ? 7 : 0.05); hemi.intensity = day ? 0.3 : 0.05;   // day: window light + shelf LEDs only, falls off into the room
-  scene.environment = null; NIGHT.value = day ? 0 : 1; GLOW.emissiveIntensity = day ? 0 : 2.4; CANDLES.forEach(L => L.intensity = day ? 0 : 4);
+  scene.environment = null; NIGHT.value = day ? 0 : 1; CANDLES.forEach(L => L.intensity = day ? 0 : 4);
   skyMat.map = day ? skyMat.userData.day : skyMat.userData.night; skyMat.needsUpdate = true; scene.fog.color.set(day ? 0xdde5ec : 0x10141f);
-  LEDS.forEach(L => L.intensity = day ? 30 : 55); LEDS_UP.forEach(L => L.intensity = day ? 5 : 9); ledUpMat.emissiveIntensity = day ? .9 : 1.4; ledMat.emissiveIntensity = day ? 2.4 : 3.2; EVE.forEach(([L, I]) => L.intensity = day ? 0 : I);
+  if (setTime.last !== k) LIGHTS.forEach(l => l.on = null); setTime.last = k; applyLights();   // switching day/evening resets the switches
   renderer.toneMappingExposure = day ? 1.7 : 1.35; }
 
 // ================= camera, views, UI =================
@@ -756,15 +1036,19 @@ const controls = new OrbitControls(camera, canvas); controls.enableDamping = tru
 const VIEWS = {
   overview: { n: 'Entry', p: [18.6, 5.3, 11.6], t: [6.5, 2.6, 2.6], fov: 72 },
   desk: { n: 'Desk wall', p: [6.6, 4.6, 10.9], t: [6.6, 4.2, 0], fov: 70 },
+  corner: { n: 'Corner nook', p: [4.6, 4.6, 5.6], t: [0.9, 3.5, 0.9], fov: 62 },
+  edges: { n: 'Desk edges close up', p: [10.6, 4.4, 4.6], t: [12.5, 3.3, 1.0], fov: 55 },
   table: { n: 'Table', p: [12.2, 5.3, 10.6], t: [5.5, 2.0, 5.5], fov: 66 },
   bed: { n: 'Bed', p: [5.0, 4.9, 9.4], t: [15.8, 2.6, 3.2], fov: 68 },
   window: { n: 'Window', p: [13.0, 5.0, 10.3], t: [0, 3.4, 3.6], fov: 70 },
   closet: { n: 'Closet', p: [12.4, 4.6, 5.2], t: [15.6, 3.6, 13.2], fov: 64 },
   entry: { n: 'Entry + mirror', p: [11.0, 4.9, 6.2], t: [20.5, 3.8, 11.2], fov: 66 },
   wall: { n: 'Photo wall', p: [7.0, 4.8, 2.6], t: [7.0, 4.7, 12], fov: 64 },
-  balcony: { n: 'Balcony', p: [-1.6, 5.4, 18.6], t: [-40, -6, 2], fov: 70 },
+  outside: { n: 'Outside', p: [-60, 2, 12], t: [0, 4, 12], fov: 45 },
+  balcony: { n: 'Balcony', p: [-3.0, 5.4, 18.5], t: [-40, -6, 2], fov: 70 },
   view: { n: 'Window view', p: [3.0, 5.2, 4.8], t: [-30, 1, 2], fov: 70 },
   facade: { n: 'Tower face', p: [-3.2, 4.8, 19.6], t: [0, -30, -60], fov: 80 },
+  entrycl: { n: 'Entry closet', p: [20.9, 5.0, 11.3], t: [21.0, 2.9, 7.4], fov: 70 },
   hallcl: { n: 'Hall closet', p: [11.6, 5.0, 14.4], t: [7.8, 3.0, 16.0], fov: 68 },
   dinner: { n: 'Dinner', p: [12.0, 5.6, 10.6], t: [7.0, 2.4, 6.6], fov: 60 },
   hall: { n: 'Hall nook', p: [10.4, 5.2, 12.6], t: [13.4, 2.0, 16.8], fov: 70 },
@@ -775,44 +1059,62 @@ const VIEWS = {
 const pick = (keys, def) => keys.find(k => params.includes(k)) || def;
 const state = {
   view: pick(Object.keys(VIEWS), 'overview'), stain: 'honey', screen: 'up',
-  singer: 'left', closet: 'open', wall: pick(['photos', 'mirror', 'print', 'nowall'], 'vision').replace('nowall', 'none'), above: pick(['shelf', 'frames', 'pegs', 'noabove'], 'print').replace('noabove', 'none'),
-  legs: 'ends', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'nook', 'none'], 'foldwall'), hallcloset: 'open', shelflights: 'bottom',
-  time: params.includes('evening') ? 'evening' : 'day' };
+  singer: 'off', sew: 'wall', pc: '2', closet: 'open', wall: 'vision', above: pick(['shelf', 'frames', 'pegs', 'noabove'], 'print').replace('noabove', 'none'),
+  desk: params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: pick(['fabric', 'plant', 'rolls', 'ladder', 'nonook'], 'dress').replace('nonook', 'none'), bedside: pick(['lids', 'side', 'sealed'], 'doors'), sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
+  time: params.includes('day') ? 'day' : 'evening', divider: pick(['divider', 'divideropen', 'bedcurtain'], 'none').replace('divideropen', 'open').replace('divider', 'closed').replace('bedcurtain', 'around') };
 const CHOICES = {
-  table: { nook: 'Foldout, folded in hall nook', foldwall: 'Foldout, folded on wall', fold: 'Foldout, open', none: 'No table' },
-  wall: { none: 'Nothing', vision: 'Vision board', print: 'One print', photos: 'Photo wall', mirror: 'Mirror' },
-  bedstore: { closed: 'Closed', open: 'Lifted + chest open' },
-  above: { none: 'Nothing', print: 'One print', frames: 'Three frames', shelf: 'Floating shelf', pegs: 'Peg rail' }, time: { day: 'Daytime', evening: 'Evening' } };
-const LABEL = { bedstore: 'Bed storage', bedbase: 'Bed base', shelflights: 'Shelf LEDs', hallcloset: 'Hall closet', singer: 'Singer', table: 'Middle', screen: 'Backdrop', closet: 'Closet', wall: 'Wall', above: 'Above bed', time: 'Light' };
+  dfront: { closed: 'Closed', open: 'Open slots, full of stuff' },
+  desk: { pillars: 'Original: pillars to ceiling', flush: 'Hutch, nothing above', cleat: 'Hutch, cleat on top, no backs' },
+  pc: { 1: 'Bay 1', 2: 'Bay 2', 3: 'Bay 3', off: 'Hidden' },
+  sewtop: { mint: 'Mint (yours)', ply: 'Plywood' },
+  table: { fold: 'Table out', nook: 'In hallway' },
+  time: { day: 'Daytime', evening: 'Evening' },
+  divider: { closed: 'Room divider', open: 'Divider pulled back', around: 'Around the bed', none: 'None' },
+  bedside: { doors: 'Two doors', lids: 'Two lift-up lids', side: 'Open on the side', sealed: 'Sealed' },
+  nook: { dress: 'Dress form', plant: 'Fiddle-leaf fig', rolls: 'Fabric bolts in a basket', ladder: 'Blanket ladder', fabric: 'Fabric shelves', none: 'Empty' } };
+const LABEL = { dfront: 'Desk front', sew: 'Singer', pc: 'Computer', desk: 'Desk wall', edge: 'Front edges', bedstore: 'Bed storage', bedbase: 'Bed base', shelflights: 'Shelf LEDs', hallcloset: 'Closets', singer: 'Singer', table: 'Middle', screen: 'Backdrop', closet: 'Closet', wall: 'Wall', above: 'Above bed', time: 'Light', divider: 'Bed curtain', nook: 'Corner', bedside: 'Bedside box', sewtop: 'Singer table' };
 function apply() {
-  BAY1_STUFF.visible = CHAIRS_R.visible = state.singer !== 'left'; CHAIRS_L.visible = state.singer === 'left';
+  if (state.sew === state.pc && state.sew !== 'off') { const was = apply.last || {}; if (was.sew === state.sew) state.sew = was.pc || '2'; else state.pc = was.sew || '3'; }   // same bay picked: swap them
+  apply.last = { sew: state.sew, pc: state.pc };
+  BAY1_STUFF.visible = false; CHAIRS_R.visible = true; CHAIRS_L.visible = false; state.closet = state.hallcloset === 'curtain' ? 'white' : 'open';   // one button for both wide closets
+  if (state.sew === 'wall' && state.table === 'foldwall') state.table = 'nook';   // that wall is taken: the foldout goes to the hall nook
+  for (const [ch, k] of [[CHAIRS_R.children[0], state.sew], [CHAIRS_R.children[1], state.pc]]) { ch.visible = BAYX[+k - 1] !== undefined; if (ch.visible) { ch.position.x = BAYX[+k - 1] - .03; ch.position.z = state.desk === 'pillars' ? 1.7 : 1.5; } }   // pushed in to the desk's front edge   // a chair at each one that's out
   if (state.screen === 'sweep') state.table = 'none';   // shoot day: table out of the way
   for (const [name, opts] of Object.entries(toggles)) for (const [k, g] of Object.entries(opts)) g.visible = state[name] === k;
   { const o = state.bedstore === 'open'; BED_DECK.rotation.x = o ? -.55 : 0; BED_DECK.position.z = o ? .45 : 0; CHEST_LID.forEach((g, i) => g.rotation.x = o && i === 0 ? -1.5 : 0); }
-  setStain(state.stain); setTime(state.time); renderer.shadowMap.needsUpdate = true; dirty();
+  for (const h of HWG) h.visible = state.edge === 'hard';
+  { const si = BAYX[+state.sew - 1] !== undefined ? +state.sew - 1 : -1; CUTS.forEach((arr, i) => arr.forEach(([gc, gs]) => { gc.visible = i === si; gs.visible = i !== si; })); }   // cut-out only where the Singer is
+  { const hutch = state.desk !== 'pillars', lz = hutch ? .8 : SD - .1; if (!hutch) for (const g of Object.values(DESKF)) g.visible = false;   // the original has its own desk top + legs PEG.position.z = FAB.position.z = hutch ? .0625 : 0; PEG.position.x = state.singer === 'left' ? BAY2 - (UP[0] + UP[1] + UT) / 2 : 0;   // wall-mounted tools follow the Singer
+    const hi = state.desk.endsWith('hi'); SHG[0].position.y = SHG[1].position.y = hi ? HI.up : 0; SHG[2].visible = !hi; SHG[3].position.y = hi ? -HI.down : 0;
+    LEDM.forEach(m => m.position.y = 4.285 + (hi ? HI.up : 0)); LEDS.forEach(L => L.position.y = 4.26 + (hi ? HI.up : 0));
+    LEDM.forEach(m => m.position.z = lz); LEDS.forEach(L => { L.position.z = lz; L.lookAt(L.position.x + DESK_SHIFT, 0, hutch ? lz - 1.2 : lz); }); }   // hutch: strip behind the lip, tilted to wash the back board evenly
+  if (SEW_TOPS) { SEW_TOPS.mint.visible = state.sewtop !== 'ply'; SEW_TOPS.ply.visible = state.sewtop === 'ply'; }
+  setStain(state.stain); setTime(state.time); if (typeof applyUses === 'function') applyUses(); renderer.shadowMap.needsUpdate = true; dirty();
   document.querySelectorAll('.row button[data-g]').forEach(b => b.setAttribute('aria-pressed', state[b.dataset.g] === b.dataset.k));
 }
 function setView(k) { if (walk && walk.on) setWalk(false); state.view = k; const v = VIEWS[k]; camera.position.set(...v.p); controls.target.set(...v.t); camera.fov = v.fov; camera.updateProjectionMatrix(); controls.update(); apply(); }
 const panel = document.getElementById('panel');
-for (const [g, opts] of Object.entries(CHOICES)) { const row = document.createElement('div'); row.className = 'row'; row.innerHTML = `<span>${LABEL[g]}</span>`; panel.appendChild(row);
+for (const [n, [g, opts]] of Object.entries(CHOICES).entries()) { const row = document.createElement('div'); row.className = 'row'; row.innerHTML = `<span>${n + 1} · ${LABEL[g]}</span>`; panel.appendChild(row);
   for (const [k, n] of Object.entries(opts)) { const b = document.createElement('button'); b.type = 'button'; b.dataset.g = g; b.dataset.k = k; b.textContent = n;
     b.addEventListener('click', () => { if (g === 'view') setView(k); else { state[g] = k; apply(); } }); row.appendChild(b); } }
 setView(state.view);
 
 // walkable areas: main room, kitchen doorway + aisle, entry; desk, bed platform and the middle table block
-const WALKABLE = [[0.6, 18.5, 0.6, 11.5], [2.0, 4.5, 11, 13], [2.0, 4.2, 12.5, 24.0], [0.5, 4.2, 17.45, 19.7], [-0.6, 0.6, 18.75, 19.7], [-3.3, -0.45, 10.5, 20.0], [18, 22.4, 8.8, 11.6], [9.7, 12.0, 11, 18.4]];   // incl. kitchen -> balcony door -> balcony
+const WALKABLE = [[0.6, 18.5, 0.6, 11.5], [2.0, 4.5, 11, 13], [2.0, 4.2, 12.5, 24.0], [0.5, 4.2, 17.45, 19.7], [-0.6, 0.6, 17.45, 19.7], [-6.0, -0.45, 11.8, 23.0], [18, 22.4, 8.8, 11.6], [9.7, 12.0, 11, 18.4], [11.45, 13.05, 18.3, 19.6], [9.3, 13.4, 19.4, 23.5]];   // + bathroom   // incl. kitchen -> balcony door -> balcony
 const TABLE_BLOCK = { big: [2.5, 11.3, 4.6, 9.4], work: [3.6, 10.4, 5.0, 8.8], fold: [3.8, 10.4, 5.1, 8.9], foldwall: [5.4, 8.8, 10.6, 12.1], nook: null, dinner: [4.2, 9.8, 3.8, 9.4], none: null };
 function walkOK(x, z) { const inR = ([a, b, c, d]) => x > a && x < b && z > c && z < d;
-  return WALKABLE.some(inR) && !inR([0.6, 12.6, -1, 2.7]) && !(TABLE_BLOCK[state.table] && inR(TABLE_BLOCK[state.table])) && !(state.singer === 'table' && inR([4.7, 9.4, 9.9, 12.1])); }
+  if (!carry && Math.hypot(x - BAG.position.x, z - BAG.position.z) < 1.55) return false;   // the bean bag is in the way
+  return WALKABLE.some(inR) && !inR([0.6, 12.6, -1, 2.7]) && !(TABLE_BLOCK[state.table] && inR(TABLE_BLOCK[state.table])) && !(state.sew === 'wall' && inR([4.7, 9.4, 9.9, 12.1])) && !(state.divider === 'closed' && inR([12.7, 13.15, -1, 12.3])) && !(state.divider === 'around' && (inR([13.6, 13.95, -1, 7.2]) || inR([13.6, 19.5, 6.9, 7.2]))) && !(!balOpen && inR([-.3, .3, 17.2, 20])) && !inR([8.8, 10.4, 19.1, 20.9]) && !inR([8.8, 10.3, 21.05, 22.9]); }
 const WALK_START = [16.6, 9.8, Math.PI / 2 - 0.35];
 function groundAt(x, z) { const r = .3;   // bed platform 18", mattress on top ~27"
-  if (x > 13.95 - r && x < 18.9 + r && z > .15 - r && z < 6.82 + r) return 2.25;
+  if (x > 13.95 - r && x < 18.9 + r && z > .15 - r && z < 6.82 + r) return 2.25 - 1 / 3;
   if (x > 12.83 - r && x < 19 && z > -1 && z < 8.4 + r) return 1.5; return 0; }
 // ---------- walk mode: WASD / arrows to move, drag to look, Shift to run (needs walkOK(x, z) + WALK_START) ----------
 const joyEl = document.getElementById('joy'), joyKnob = joyEl.firstElementChild, JOY_R = 50;
 var walk = { joy: null, on: false, yaw: 0, pitch: 0, keys: new Set(), drag: null, eye: 5.4, y: 0, vy: 0 };   // Space jumps, C crouches
 const EYE = 5.4, MOVEKEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
 function setWalk(on) {
+  if (walk.sit) standUp(); if (carry) dropBag(true);
   walk.on = on; controls.enabled = !on; walk.keys.clear(); walk.joy = walk.drag = null; joyEl.style.display = 'none'; const d = new THREE.Vector3(); camera.getWorldDirection(d);
   if (on) { walk.yaw = Math.atan2(-d.x, -d.z); walk.pitch = 0; let x = camera.position.x, z = camera.position.z;
     if (camera.position.y > H - .3 || !walkOK(x, z)) [x, z, walk.yaw] = WALK_START;
@@ -822,6 +1124,11 @@ function setWalk(on) {
   dirty();
 }
 addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase();
+  if (k === 'o' && !e.repeat) { setWalk(!walk.on); return; }   // O flips between walking and orbiting
+  if (/^[1-9]$/.test(k) && !e.repeat) { const row = Object.entries(CHOICES)[+k - 1]; if (row) { const [g, opts] = row, ks = Object.keys(opts);   // number keys cycle that row's options
+    state[g] = ks[(ks.indexOf(String(state[g])) + 1) % ks.length]; apply(); } return; }
+  if ((k === 'e' || k === 'm') && !e.repeat && walk.on) { act(k); return; }
+  if (walk.sit) return;   // seated: only looking around (E stands up)
   if (k === 'shift') walk.keys.add(k);
   if (walk.on && k === ' ') { e.preventDefault(); if (walk.grounded) { walk.vy = 11; walk.grounded = false; } }
   if (walk.on && k === 'c') walk.keys.add('c');
@@ -854,19 +1161,104 @@ function walkStep(dt) { const k = walk.keys, crouch = k.has('shift') || k.has('c
   const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw), rx = Math.cos(walk.yaw), rz = -Math.sin(walk.yaw), dx = (fx * f + rx * st) * sp, dz = (fz * f + rz * st) * sp, p = camera.position;
   const can = (x, z) => walkOK(x, z) && groundAt(x, z) <= walk.y + 0.6;   // step up 7" without jumping, more needs a jump
   if (can(p.x + dx, p.z)) p.x += dx; if (can(p.x, p.z + dz)) p.z += dz; return true; }
-{ const row = document.createElement('div'); row.className = 'row'; row.innerHTML = '<span>Mode</span>';
-  for (const [m, n] of [['orbit', 'Orbit'], ['walk', 'Walk: WASD · Space jump · Shift crouch']]) { const b = document.createElement('button'); b.type = 'button'; b.dataset.mode = m; b.textContent = n; b.setAttribute('aria-pressed', m === 'orbit'); b.addEventListener('click', () => { setWalk(m === 'walk'); b.blur(); }); row.appendChild(b); }
+// ---------- sitting at the computer chair turns both monitors on: your site on the left, Google on the right, both live (click/scroll/type) ----------
+const cssR = new CSS3DRenderer(), cssScene = new THREE.Scene(); Object.assign(cssR.domElement.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: 2 }); document.body.appendChild(cssR.domElement);
+const PCW = 1280, PCH = 718, PCSRC = [['https://www.richardkauli.com/', 1.64, PCH, 'richardkauli.com on the left desk monitor'], ['https://www.google.com/webhp?igu=1', 1.64, PCH, 'Google on the right desk monitor'], ['https://www.richardkauli.com/room/gallery/#orbit', .92, 836, 'This room, on the MacBook']];   // igu=1: Google's embeddable page
+const pcScr = PCSRC.map(([src, sw, ph, title]) => { const el = document.createElement('div'); Object.assign(el.style, { width: PCW + 'px', height: ph + 'px', background: '#000', pointerEvents: 'auto', display: 'none' });
+  const o = new CSS3DObject(el); o.scale.setScalar(sw / PCW); cssScene.add(o); return { el, o, src, title }; });
+let pcLive = false;
+
+function pcOn(on) { pcLive = on; const grp = toggles.pc[state.pc], scr = grp && grp.userData.screens;
+  pcScr.forEach((p, i) => { p.el.style.display = on && scr ? 'block' : 'none'; if (!on || !scr) return;
+    if (!p.el.firstChild) { const f = document.createElement('iframe'); f.src = p.src; f.title = p.title; Object.assign(f.style, { width: '100%', height: '100%', border: '0', background: '#fff' }); p.el.appendChild(f); }
+    const m = scr[i]; m.updateMatrixWorld(true); m.getWorldPosition(p.o.position); m.getWorldQuaternion(p.o.quaternion); p.o.position.add(new THREE.Vector3(0, 0, .006).applyQuaternion(p.o.quaternion)); });
+  if (scr) scr.forEach((m, i) => { if (i === 2) { m.material.color.set(on ? 0x000000 : 0x15171a); return; }   // MacBook: live page covers it
+    m.material.color.set(on ? 0x000000 : 0x2c3138); m.material.emissiveIntensity = on ? .05 : 0; });
+  dirty(); }
+// ---------- E sits in the nearest chair / bean bag (E again stands up); M picks up the bean bag, carry it, M drops it ----------
+var carry = false, heldKind = 'book'; walk.sit = null;
+function showHeld() { const H = BAG.userData.held; for (const [k, g] of Object.entries(H)) g.visible = !!(walk.sit && walk.sit.bag) && k === heldKind; dirty(); }
+const actEl = document.getElementById('act'), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _f = new THREE.Vector3();
+const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+function seatFrame(s) { s.g.getWorldPosition(_p); s.g.getWorldQuaternion(_q); _f.set(0, 0, -1).applyQuaternion(_q); _f.y = 0; _f.normalize(); return [_p.clone(), _f.clone()]; }   // position + the way you face sitting in it
+var chestOpen = false, balOpen = false, curtOpen = { closet: false, hall: false }, tableHome = 'nook';
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+function aimZ(x) { const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw), c = camera.position; if (Math.abs(fx) < .2) return c.z; const t = (x - c.x) / fx; return t > 0 ? c.z + t * fz : c.z; }   // where your gaze meets a curtain line x = const
+const USES = [   // things E does besides sitting: { ok, at: [x, z], r, label, run }
+  { ok: () => true, at: () => { CHEST_LID[0].updateMatrixWorld(true); const v = CHEST_LID[0].localToWorld(V(16.45, 0, .75)); return [v.x, v.z]; }, r: 2.6, label: () => chestOpen ? 'Close chest' : 'Open chest', run: () => { chestOpen = !chestOpen; applyUses(); } },
+  { ok: () => state.divider !== 'none', at: () => { const c = camera.position; if (state.divider.startsWith('around')) return c.z > BCZ ? [clampN(c.x, 14, 18.9), BCZ] : [BCX, clampN(aimZ(BCX), .3, BCZ)]; return [12.92, clampN(aimZ(12.92), .5, 11.4)]; }, r: 2.4,
+    label: () => ({ closed: 'Open curtain', open: 'Close curtain', around: 'Open bed curtain', aroundopen: 'Close bed curtain' })[state.divider], run: () => { state.divider = { closed: 'open', open: 'closed', around: 'aroundopen', aroundopen: 'around' }[state.divider]; apply(); } },
+  { ok: () => state.closet === 'white', at: () => [15.1, 12.0], r: 2.6, label: () => curtOpen.closet ? 'Close curtain' : 'Open curtain', run: () => { curtOpen.closet = !curtOpen.closet; applyUses(); } },
+  { ok: () => state.hallcloset === 'curtain', at: () => [9.3, clampN(aimZ(9.3), 12.6, 18.5)], r: 2.2, label: () => curtOpen.hall ? 'Close curtain' : 'Open curtain', run: () => { curtOpen.hall = !curtOpen.hall; applyUses(); } },
+  { ok: () => ['nook', 'foldwall', 'fold'].includes(state.table), at: () => ({ nook: [13.2, 16.0], foldwall: [7.07, 11.4], fold: [7.07, 7.0] })[state.table], r: () => state.table === 'fold' ? 4.3 : 2.6,
+    label: () => state.table === 'fold' ? 'Put table back' : 'Move table to middle',
+    run: () => { if (state.table === 'fold') state.table = tableHome; else { tableHome = state.table; state.table = 'fold'; } apply(); unstick(); } },
+  ...BEDLIDS.map(l => ({ ok: () => state.bedside === (l.kind === 'door' ? 'doors' : 'lids'), y: l.y, at: () => l.at, r: 2.4, label: () => `${l.open ? 'Close' : 'Open'} ${l.kind}`, run: () => { l.open = !l.open; applyUses(); } })),
+  { ok: () => !!PROJ, y: 6.5, at: () => { PROJ.getWorldPosition(_p); return [_p.x, _p.z]; }, r: 3.4, label: () => state.screen === 'down' ? 'Turn projector off' : 'Turn projector on', run: () => { state.screen = state.screen === 'down' ? 'up' : 'down'; apply(); } },
+  { ok: () => state.screen === 'down' || state.screen === 'up', y: 6, at: () => [(BX1 + BX2) / 2, BZ - .6], r: 3.0, label: () => state.screen === 'down' ? 'Roll screen up' : 'Pull screen down', run: () => { state.screen = state.screen === 'down' ? 'up' : 'down'; apply(); } },
+  ...LIGHTS.map(l => ({ ok: () => l.ok ? l.ok() : true, y: l.y, at: () => typeof l.at === 'function' ? l.at() : l.at, r: 3.2, label: () => `Turn ${l.name} ${(l.on ?? l.def(state.time === 'day')) ? 'off' : 'on'}`, run: () => { l.on = !(l.on ?? l.def(state.time === 'day')); applyLights(); } })),
+  { ok: () => true, at: () => [.3, 18.55], r: 2.6, label: () => balOpen ? 'Close balcony door' : 'Open balcony door', run: () => { balOpen = !balOpen; applyUses(); } },
+];
+const useR = u => typeof u.r === 'function' ? u.r() : u.r;
+function applyUses() { if (!CHEST_LID) return; const o = state.bedstore === 'open'; CHEST_LID[0].rotation.x = o || chestOpen ? -1.5 : 0;
+  if (PROJ && !applyUses.beam) { const geo = new THREE.ConeGeometry(1, 1, 4, 1, true); geo.rotateY(Math.PI / 4); geo.translate(0, -.5, 0); geo.rotateX(-Math.PI / 2);   // faint light cone from the lens to the screen
+    const b = applyUses.beam = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xfff1d6, transparent: true, opacity: .045, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    PROJ.updateMatrixWorld(true); PROJ.getWorldPosition(b.position); const tgt = V((BX1 + BX2) / 2, 5.55, BZ - .01); b.lookAt(tgt); b.scale.set(2.95 * Math.SQRT2, 1.66 * Math.SQRT2, b.position.distanceTo(tgt)); scene.add(b); }
+  if (applyUses.beam) applyUses.beam.visible = state.screen === 'down';
+  BAL_DOOR.rotation.y = balOpen ? 1.75 : 0; BEDLIDS.forEach(l => l.g.rotation[l.axis] = l.open ? l.ang : 0);
+  for (const c of CURTS) { const sc = curtOpen && curtOpen[c.key] ? .16 : 1; c.g.scale[c.axis] = sc; c.g.position[c.axis] = c.pivot * (1 - sc); }
+  renderer.shadowMap.needsUpdate = true; dirty(); }
+function unstick() { const p = camera.position; if (walkOK(p.x, p.z)) return;
+  for (let r = .5; r < 8; r += .5) for (let a = 0; a < 16; a++) { const x = p.x + Math.cos(a / 16 * Math.PI * 2) * r, z = p.z + Math.sin(a / 16 * Math.PI * 2) * r; if (walkOK(x, z)) { p.x = x; p.z = z; dirty(); return; } } }
+function nearE() { const c = camera.position, fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw); let best = null, bs = Infinity;   // the seat / E-able thing you're facing (within reach), not just the closest
+  const score = (x, z, r, y = 3) => { const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz); if (d > r) return Infinity; if (d < .9) return d / r;   // right on top of it: counts whichever way you face
+    const vErr = Math.abs(Math.atan2(y - c.y, d) - walk.pitch) * .5;   // looking up at the shelf vs down at a chair
+    const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d))); return ang > .7 ? Infinity : ang + vErr + .25 * d / r; };   // within ~40° of where you look; best aimed wins
+  for (const s of SEATS) { if (!shown(s.g) || (s.bag && carry)) continue; s.g.getWorldPosition(_p); const sc = score(_p.x, _p.z, 3.3, s.y); if (sc < bs) { bs = sc; best = { label: s.label || (s.bag ? 'Sit in bean bag' : 'Sit'), run: () => sitIn(s) }; } }
+  for (const u of USES) { if (!u.ok()) continue; const [x, z] = u.at(), sc = score(x, z, useR(u), u.y); if (sc < bs) { bs = sc; best = { label: u.label(), run: u.run }; } }
+  return best; }
+function nearSeat() { let best = null, bd = 3.3; const c = camera.position;
+  for (const s of SEATS) { if (!shown(s.g) || (s.bag && carry)) continue; s.g.getWorldPosition(_p); const d = Math.hypot(_p.x - c.x, _p.z - c.z); if (d < bd) { bd = d; best = s; } } return best; }
+function sitIn(s) { if (!s.bag && !s.fixed) { s.home = s.g.position.clone(); const r = s.g.rotation.y; s.g.position.x += Math.sin(r) * 1.1; s.g.position.z += Math.cos(r) * 1.1; s.g.updateMatrixWorld(true); }   // pull the chair out
+  const [p, f] = seatFrame(s); if (s.g === CHAIRS_R.children[1]) pcOn(true); walk.sit = s; walk.keys.clear(); walk.joy = null; joyEl.style.display = 'none';
+  camera.position.set(p.x - f.x * .2, s.y + 2.5, p.z - f.z * .2); walk.yaw = Math.atan2(-f.x, -f.z); walk.pitch = s.bag ? -.5 : -.1; showHeld(); }
+function standUp() { const s = walk.sit; if (!s) return; const [p, f] = seatFrame(s); walk.sit = null; pcOn(false); if (s.home) { s.g.position.copy(s.home); s.home = null; }
+  const r = new THREE.Vector3(-f.z, 0, f.x), tries = [f.clone().multiplyScalar(1.8), r.clone().multiplyScalar(1.8), r.clone().multiplyScalar(-1.8), f.clone().multiplyScalar(-1.8), f.clone().multiplyScalar(2.6)];
+  const o = tries.find(t => walkOK(p.x + t.x, p.z + t.z)) || tries[0]; camera.position.x = p.x + o.x; camera.position.z = p.z + o.z;
+  walk.y = groundAt(camera.position.x, camera.position.z); walk.vy = 0; walk.grounded = true; walk.eye = EYE; camera.position.y = walk.y + EYE; walk.pitch = 0; showHeld(); }
+function bagSpotOK(x, z) { return [[0, 0], [.9, 0], [-.9, 0], [0, .9], [0, -.9]].every(([a, b]) => walkOK(x + a, z + b)); }
+const underDesk = (x, z) => x > 2.4 && x < 12.2 && z < 3.4;   // in front of / under the desk: slides into the kneespace
+function dropBag(force) { const p = BAG.position, ud = underDesk(p.x, p.z); if (ud) { p.z = 1.3; BAG.rotation.y = Math.PI; }   // facing out into the room
+  BAG.scale.y = ud ? .88 : 1; if (!force && !ud && !bagSpotOK(p.x, p.z)) { actMsg = 'No room here'; actT = performance.now(); return; }
+  carry = false; p.y = 0; try { localStorage.setItem('roomBeanBag', JSON.stringify([+p.x.toFixed(2), +p.z.toFixed(2), +BAG.rotation.y.toFixed(3)])); } catch (e) {} dirty(); }
+function act(k) { if (!walk.on) return;
+  if (k === 'e') { if (walk.sit) standUp(); else if (!carry) { const n = nearE(); if (n) n.run(); } }
+  if (k === 'm' && !walk.sit) { if (carry) dropBag(); else if (Math.hypot(BAG.position.x - camera.position.x, BAG.position.z - camera.position.z) < 4) { carry = true; dirty(); } } }
+function carryStep() { const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw); BAG.scale.y = 1;
+  BAG.position.set(camera.position.x + fx * 2.6, .25, camera.position.z + fz * 2.6); BAG.rotation.y = walk.yaw + Math.PI; dirty(); }   // held out in front, facing you
+let actMsg = '', actT = 0, actLast = '';
+function actUI() { let h = '';
+  if (walk.on) { const b = (k, t) => `<button type="button" data-k="${k}"><kbd>${k.toUpperCase()}</kbd>${t}</button>`;
+    if (performance.now() - actT < 1400) h = `<em>${actMsg}</em>`;
+    else if (walk.sit) h = b('e', 'Stand up');
+    else if (carry) h = b('m', 'Drop bean bag');
+    else { const n = nearE(); if (n) h += b('e', n.label);
+      if (Math.hypot(BAG.position.x - camera.position.x, BAG.position.z - camera.position.z) < 4) h += b('m', 'Move bean bag'); } }
+  if (h !== actLast) { actLast = h; actEl.innerHTML = h; actEl.style.display = h ? 'flex' : 'none'; } }
+actEl.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { act(b.dataset.k); b.blur(); } });
+{ const row = document.createElement('div'); row.className = 'row'; row.innerHTML = '<span>Move</span><small style="font-family:var(--mono);font-size:11px;opacity:.7">WASD walk · drag look · Space jump · Shift crouch · E sit / open / use · M move bean bag · O orbit · 1–9 cycle a row</small>';
   document.getElementById('panel').insertBefore(row, document.getElementById('panel').children[1]); }
 let lastT = performance.now();
 function tickCamera() { const now = performance.now(), dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
-  if (walk.on) { if (walkStep(dt)) needsFast = true; camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ'); } else controls.update(); }
+  if (walk.on) { if (!walk.sit && walkStep(dt)) needsFast = true; if (carry) carryStep(); camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ'); } else controls.update();
+  actUI(); }
 
 // rendering: on demand, one steady quality (1.5x pixel ratio), shadows baked
 const DPR = Math.min(devicePixelRatio || 1, 1.5);
 renderer.setPixelRatio(DPR);
 function dirty() { needsFast = true; }
 controls.addEventListener('change', dirty);
-function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); dirty(); }
+function resize() { renderer.setSize(innerWidth, innerHeight, false); cssR.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); dirty(); }
 addEventListener('resize', resize); resize();
 let frames = 0;
 if (!params.includes('orbit') && !params.includes('shot')) setWalk(true);   // start in walk mode
@@ -874,7 +1266,7 @@ if (!params.includes('orbit') && !params.includes('shot')) setWalk(true);   // s
 renderer.setAnimationLoop(() => {
   tickCamera();
   const cut = state.view === 'cutaway' || state.view === 'plan'; CEILS.forEach(c => c.visible = !cut && camera.position.y < H);
-  if (needsFast) { renderer.render(scene, camera); needsFast = false; }
+  if (needsFast) { renderer.render(scene, camera); if (pcLive) cssR.render(cssScene, camera); needsFast = false; }
   if (++frames === 25) window.__ready = true;
 });
 </script>
