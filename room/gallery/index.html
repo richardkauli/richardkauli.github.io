@@ -1060,17 +1060,15 @@ const pick = (keys, def) => keys.find(k => params.includes(k)) || def;
 const state = {
   view: pick(Object.keys(VIEWS), 'overview'), stain: 'honey', screen: 'up',
   singer: 'off', sew: 'wall', pc: '2', closet: 'open', wall: 'vision', above: pick(['shelf', 'frames', 'pegs', 'noabove'], 'print').replace('noabove', 'none'),
-  desk: params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: 'plant', bedside: pick(['lids', 'side', 'sealed'], 'doors'), sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
-  time: params.includes('day') ? 'day' : 'evening', divider: pick(['divider', 'nodivider', 'bedcurtain'], 'divideropen').replace('divideropen', 'open').replace('nodivider', 'none').replace('divider', 'closed').replace('bedcurtain', 'around') };
+  desk: params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: 'plant', bedside: 'lids', sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
+  time: params.includes('day') ? 'day' : 'evening', divider: 'open' };   // room-divider curtain: folded back; E pulls it closed / open
 const CHOICES = {
   dfront: { closed: 'Closed', open: 'Open slots, full of stuff' },
   desk: { pillars: 'Original: pillars to ceiling', flush: 'Hutch, nothing above', cleat: 'Hutch, cleat on top, no backs' },
   pc: { 1: 'Bay 1', 2: 'Bay 2', 3: 'Bay 3', off: 'Hidden' },
   sewtop: { mint: 'Mint (yours)', ply: 'Plywood' },
   table: { fold: 'Table out', nook: 'In hallway' },
-  time: { day: 'Daytime', evening: 'Evening' },
-  divider: { closed: 'Room divider', open: 'Divider pulled back', around: 'Around the bed', none: 'None' },
-  bedside: { doors: 'Two doors', lids: 'Two lift-up lids', side: 'Open on the side', sealed: 'Sealed' } };
+  time: { day: 'Daytime', evening: 'Evening' } };
 const LABEL = { dfront: 'Desk front', sew: 'Singer', pc: 'Computer', desk: 'Desk wall', edge: 'Front edges', bedstore: 'Bed storage', bedbase: 'Bed base', shelflights: 'Shelf LEDs', hallcloset: 'Closets', singer: 'Singer', table: 'Middle', screen: 'Backdrop', closet: 'Closet', wall: 'Wall', above: 'Above bed', time: 'Light', divider: 'Bed curtain', nook: 'Corner', bedside: 'Bedside box', sewtop: 'Singer table' };
 function apply() {
   if (state.sew === state.pc && state.sew !== 'off') { const was = apply.last || {}; if (was.sew === state.sew) state.sew = was.pc || '2'; else state.pc = was.sew || '3'; }   // same bay picked: swap them
@@ -1089,7 +1087,7 @@ function apply() {
     LEDM.forEach(m => m.position.z = lz); LEDS.forEach(L => { L.position.z = lz; L.lookAt(L.position.x + DESK_SHIFT, 0, hutch ? lz - 1.2 : lz); }); }   // hutch: strip behind the lip, tilted to wash the back board evenly
   if (SEW_TOPS) { SEW_TOPS.mint.visible = state.sewtop !== 'ply'; SEW_TOPS.ply.visible = state.sewtop === 'ply'; }
   setStain(state.stain); setTime(state.time); if (typeof applyUses === 'function') applyUses(); renderer.shadowMap.needsUpdate = true; dirty();
-  document.querySelectorAll('.row button[data-g]').forEach(b => b.setAttribute('aria-pressed', state[b.dataset.g] === b.dataset.k));
+  document.querySelectorAll('.row button[data-g]').forEach(b => b.setAttribute('aria-pressed', ({ closed: 'open', aroundopen: 'around' }[state[b.dataset.g]] || state[b.dataset.g]) === b.dataset.k));   // a curtain closed with E still lights its button
 }
 function setView(k) { if (walk && walk.on) setWalk(false); state.view = k; const v = VIEWS[k]; camera.position.set(...v.p); controls.target.set(...v.t); camera.fov = v.fov; camera.updateProjectionMatrix(); controls.update(); apply(); }
 const panel = document.getElementById('panel');
