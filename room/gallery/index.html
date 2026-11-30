@@ -733,17 +733,17 @@ function dividerCurtain(z1, len, open) { const X = 12.92, mat = STD({ color: 0xc
 opt('divider', 'closed', () => dividerCurtain(.08, 11.82, false));
 opt('divider', 'open', () => dividerCurtain(.08, 1.6, true));   // pulled back against the wall by the desk end
 opt('divider', 'none', () => {});
-// ---- or: the same tan curtain on an L-shaped ceiling track hugging the bed (open side + foot), down to the platform top ----
+// ---- or: the same tan curtain on an L-shaped ceiling track round the whole bed platform (room side from the desk end + across the foot), to the floor ----
 function pleatPath(pts, per, amp, y0, y1, mat) { const segs = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); segs.push([pts[i - 1], pts[i], tot, l]); tot += l; }
   const n = Math.round(tot / .04), pos = [], idx = [];
   for (let k = 0; k <= n; k++) { const u = tot * k / n, [a, b, u0, l] = segs.find(([, , u0, l]) => u <= u0 + l + 1e-6), t = (u - u0) / l, dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, o = amp * Math.sin(u / per * Math.PI * 2);
     const x = a[0] + (b[0] - a[0]) * t - dz * o, z = a[1] + (b[1] - a[1]) * t + dx * o; pos.push(x, y1, z, x, y0, z); if (k) { const q = 2 * (k - 1); idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); cur.add(mesh(geo, mat)); }
-const BCX = 13.76, BCZ = 7.05;   // track: along the bed's open side, round the corner, across the foot to the wall
+const BCX = 12.72, BCZ = 8.52, BZ0 = 2.3;   // track: just outside the platform's room side (from the desk front), round the corner, across the foot to the wall
 function bedCurtain(open) { const mat = STD({ color: 0xc8ab82, roughness: 1, side: THREE.DoubleSide });
-  B(M.steel, BCX - .04, BCX + .04, 7.93, 8, .05, BCZ); B(M.steel, BCX, 18.95, 7.93, 8, BCZ - .04, BCZ + .04);
-  if (!open) pleatPath([[BCX, .08], [BCX, BCZ], [18.92, BCZ]], .42, .065, 1.56, 7.9, mat);
-  else { pleatPath([[BCX, .08], [BCX, .95]], .14, .09, 1.56, 7.9, mat); pleatPath([[18.05, BCZ], [18.92, BCZ]], .14, .09, 1.56, 7.9, mat); } }   // pulled back to the head wall and the far wall
+  B(M.steel, BCX - .04, BCX + .04, 7.93, 8, BZ0, BCZ); B(M.steel, BCX, 18.95, 7.93, 8, BCZ - .04, BCZ + .04); B(M.steel, 12.88, 12.96, 7.93, 8, .05, BZ0); B(M.steel, 12.72, 12.96, 7.93, 8, BZ0 - .04, BZ0 + .04);
+  if (!open) { pleatPath([[12.92, .06], [12.92, BZ0]], .42, .05, 1.56, 7.9, mat); pleatPath([[BCX, BZ0], [BCX, BCZ], [18.92, BCZ]], .42, .065, .05, 7.9, mat); }   // past the desk end it hangs to the bedside ledge, then to the floor
+  else { pleatPath([[12.92, .06], [12.92, .7]], .14, .07, 1.56, 7.9, mat); pleatPath([[BCX, BZ0], [BCX, BZ0 + .9]], .14, .09, .05, 7.9, mat); pleatPath([[18.05, BCZ], [18.92, BCZ]], .14, .09, .05, 7.9, mat); } }   // pulled back to the desk end and the far wall
 opt('divider', 'around', () => bedCurtain(false));
 opt('divider', 'aroundopen', () => bedCurtain(true));
 
@@ -1060,8 +1060,8 @@ const pick = (keys, def) => keys.find(k => params.includes(k)) || def;
 const state = {
   view: pick(Object.keys(VIEWS), 'overview'), stain: 'honey', screen: 'up',
   singer: 'off', sew: 'wall', pc: '2', closet: 'open', wall: 'vision', above: pick(['shelf', 'frames', 'pegs', 'noabove'], 'print').replace('noabove', 'none'),
-  desk: params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: pick(['fabric', 'plant', 'rolls', 'ladder', 'nonook'], 'dress').replace('nonook', 'none'), bedside: pick(['lids', 'side', 'sealed'], 'doors'), sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
-  time: params.includes('day') ? 'day' : 'evening', divider: pick(['divider', 'divideropen', 'bedcurtain'], 'none').replace('divideropen', 'open').replace('divider', 'closed').replace('bedcurtain', 'around') };
+  desk: params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: 'plant', bedside: pick(['lids', 'side', 'sealed'], 'doors'), sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
+  time: params.includes('day') ? 'day' : 'evening', divider: pick(['divider', 'nodivider', 'bedcurtain'], 'divideropen').replace('divideropen', 'open').replace('nodivider', 'none').replace('divider', 'closed').replace('bedcurtain', 'around') };
 const CHOICES = {
   dfront: { closed: 'Closed', open: 'Open slots, full of stuff' },
   desk: { pillars: 'Original: pillars to ceiling', flush: 'Hutch, nothing above', cleat: 'Hutch, cleat on top, no backs' },
@@ -1070,8 +1070,7 @@ const CHOICES = {
   table: { fold: 'Table out', nook: 'In hallway' },
   time: { day: 'Daytime', evening: 'Evening' },
   divider: { closed: 'Room divider', open: 'Divider pulled back', around: 'Around the bed', none: 'None' },
-  bedside: { doors: 'Two doors', lids: 'Two lift-up lids', side: 'Open on the side', sealed: 'Sealed' },
-  nook: { dress: 'Dress form', plant: 'Fiddle-leaf fig', rolls: 'Fabric bolts in a basket', ladder: 'Blanket ladder', fabric: 'Fabric shelves', none: 'Empty' } };
+  bedside: { doors: 'Two doors', lids: 'Two lift-up lids', side: 'Open on the side', sealed: 'Sealed' } };
 const LABEL = { dfront: 'Desk front', sew: 'Singer', pc: 'Computer', desk: 'Desk wall', edge: 'Front edges', bedstore: 'Bed storage', bedbase: 'Bed base', shelflights: 'Shelf LEDs', hallcloset: 'Closets', singer: 'Singer', table: 'Middle', screen: 'Backdrop', closet: 'Closet', wall: 'Wall', above: 'Above bed', time: 'Light', divider: 'Bed curtain', nook: 'Corner', bedside: 'Bedside box', sewtop: 'Singer table' };
 function apply() {
   if (state.sew === state.pc && state.sew !== 'off') { const was = apply.last || {}; if (was.sew === state.sew) state.sew = was.pc || '2'; else state.pc = was.sew || '3'; }   // same bay picked: swap them
@@ -1104,7 +1103,7 @@ const WALKABLE = [[0.6, 18.5, 0.6, 11.5], [2.0, 4.5, 11, 13], [2.0, 4.2, 12.5, 2
 const TABLE_BLOCK = { big: [2.5, 11.3, 4.6, 9.4], work: [3.6, 10.4, 5.0, 8.8], fold: [3.8, 10.4, 5.1, 8.9], foldwall: [5.4, 8.8, 10.6, 12.1], nook: null, dinner: [4.2, 9.8, 3.8, 9.4], none: null };
 function walkOK(x, z) { const inR = ([a, b, c, d]) => x > a && x < b && z > c && z < d;
   if (!carry && Math.hypot(x - BAG.position.x, z - BAG.position.z) < 1.55) return false;   // the bean bag is in the way
-  return WALKABLE.some(inR) && !inR([0.6, 12.6, -1, 2.7]) && !(TABLE_BLOCK[state.table] && inR(TABLE_BLOCK[state.table])) && !(state.sew === 'wall' && inR([4.7, 9.4, 9.9, 12.1])) && !(state.divider === 'closed' && inR([12.7, 13.15, -1, 12.3])) && !(state.divider === 'around' && (inR([13.6, 13.95, -1, 7.2]) || inR([13.6, 19.5, 6.9, 7.2]))) && !(!balOpen && inR([-.3, .3, 17.2, 20])) && !inR([8.8, 10.4, 19.1, 20.9]) && !inR([8.8, 10.3, 21.05, 22.9]); }
+  return WALKABLE.some(inR) && !inR([0.6, 12.6, -1, 2.7]) && !(TABLE_BLOCK[state.table] && inR(TABLE_BLOCK[state.table])) && !(state.sew === 'wall' && inR([4.7, 9.4, 9.9, 12.1])) && !(state.divider === 'closed' && inR([12.7, 13.15, -1, 12.3])) && !(state.divider === 'around' && (inR([12.55, 12.9, 2.2, 8.7]) || inR([12.55, 19.5, 8.35, 8.7]))) && !(!balOpen && inR([-.3, .3, 17.2, 20])) && !inR([8.8, 10.4, 19.1, 20.9]) && !inR([8.8, 10.3, 21.05, 22.9]); }
 const WALK_START = [16.6, 9.8, Math.PI / 2 - 0.35];
 function groundAt(x, z) { const r = .3;   // bed platform 18", mattress on top ~27"
   if (x > 13.95 - r && x < 18.9 + r && z > .15 - r && z < 6.82 + r) return 2.25 - 1 / 3;
@@ -1124,7 +1123,8 @@ function setWalk(on) {
   dirty();
 }
 addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase();
-  if (k === 'o' && !e.repeat) { setWalk(!walk.on); return; }   // O flips between walking and orbiting
+  if (k === 'o' && !e.repeat) { setWalk(!walk.on); return; }
+  if (k === 'h' && !e.repeat) { document.getElementById('hidebtn').click(); return; }   // H hides / shows the options menu   // O flips between walking and orbiting
   if (/^[1-9]$/.test(k) && !e.repeat) { const row = Object.entries(CHOICES)[+k - 1]; if (row) { const [g, opts] = row, ks = Object.keys(opts);   // number keys cycle that row's options
     state[g] = ks[(ks.indexOf(String(state[g])) + 1) % ks.length]; apply(); } return; }
   if ((k === 'e' || k === 'm') && !e.repeat && walk.on) { act(k); return; }
@@ -1186,7 +1186,7 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 function aimZ(x) { const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw), c = camera.position; if (Math.abs(fx) < .2) return c.z; const t = (x - c.x) / fx; return t > 0 ? c.z + t * fz : c.z; }   // where your gaze meets a curtain line x = const
 const USES = [   // things E does besides sitting: { ok, at: [x, z], r, label, run }
   { ok: () => true, at: () => { CHEST_LID[0].updateMatrixWorld(true); const v = CHEST_LID[0].localToWorld(V(16.45, 0, .75)); return [v.x, v.z]; }, r: 2.6, label: () => chestOpen ? 'Close chest' : 'Open chest', run: () => { chestOpen = !chestOpen; applyUses(); } },
-  { ok: () => state.divider !== 'none', at: () => { const c = camera.position; if (state.divider.startsWith('around')) return c.z > BCZ ? [clampN(c.x, 14, 18.9), BCZ] : [BCX, clampN(aimZ(BCX), .3, BCZ)]; return [12.92, clampN(aimZ(12.92), .5, 11.4)]; }, r: 2.4,
+  { ok: () => state.divider !== 'none', at: () => { const c = camera.position; if (state.divider.startsWith('around')) return c.z > BCZ ? [clampN(c.x, 12.9, 18.9), BCZ] : [BCX, clampN(aimZ(BCX), BZ0 + .2, BCZ)]; return [12.92, clampN(aimZ(12.92), .5, 11.4)]; }, r: 2.4,
     label: () => ({ closed: 'Open curtain', open: 'Close curtain', around: 'Open bed curtain', aroundopen: 'Close bed curtain' })[state.divider], run: () => { state.divider = { closed: 'open', open: 'closed', around: 'aroundopen', aroundopen: 'around' }[state.divider]; apply(); } },
   { ok: () => state.closet === 'white', at: () => [15.1, 12.0], r: 2.6, label: () => curtOpen.closet ? 'Close curtain' : 'Open curtain', run: () => { curtOpen.closet = !curtOpen.closet; applyUses(); } },
   { ok: () => state.hallcloset === 'curtain', at: () => [9.3, clampN(aimZ(9.3), 12.6, 18.5)], r: 2.2, label: () => curtOpen.hall ? 'Close curtain' : 'Open curtain', run: () => { curtOpen.hall = !curtOpen.hall; applyUses(); } },
@@ -1246,7 +1246,7 @@ function actUI() { let h = '';
       if (Math.hypot(BAG.position.x - camera.position.x, BAG.position.z - camera.position.z) < 4) h += b('m', 'Move bean bag'); } }
   if (h !== actLast) { actLast = h; actEl.innerHTML = h; actEl.style.display = h ? 'flex' : 'none'; } }
 actEl.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { act(b.dataset.k); b.blur(); } });
-{ const row = document.createElement('div'); row.className = 'row'; row.innerHTML = '<span>Move</span><small style="font-family:var(--mono);font-size:11px;opacity:.7">WASD walk · drag look · Space jump · Shift crouch · E sit / open / use · M move bean bag · O orbit · 1–9 cycle a row</small>';
+{ const row = document.createElement('div'); row.className = 'row'; row.innerHTML = '<span>Move</span><small style="font-family:var(--mono);font-size:11px;opacity:.7">WASD walk · drag look · Space jump · Shift crouch · E sit / open / use · M move bean bag · O orbit · H menu · 1–9 cycle a row</small>';
   document.getElementById('panel').insertBefore(row, document.getElementById('panel').children[1]); }
 let lastT = performance.now();
 function tickCamera() { const now = performance.now(), dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
