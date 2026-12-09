@@ -451,7 +451,7 @@ function holedP(x1, x2, y1, y2, z1, z2) { const [c, d] = SGZ; let at = x1;
     at = b; });
   P(at, x2, y1, y2, z1, z2); }
 // three desk-wall versions: floor-to-ceiling pillars, or the long desk + wall-hung hutch (with space above the top shelf, or capped flush at it)
-const DESKV = { pillars: new THREE.Group(), tall: new THREE.Group(), flush: new THREE.Group(), cleat: new THREE.Group(), flushhi: new THREE.Group(), cleathi: new THREE.Group() }, HWG = [];
+const DESKV = { pillars: new THREE.Group(), tall: new THREE.Group(), flush: new THREE.Group(), cleat: new THREE.Group(), flushhi: new THREE.Group(), cleathi: new THREE.Group(), noback: new THREE.Group() }, HWG = [];
 for (const g of Object.values(DESKV)) { deskG.add(g); const h = new THREE.Group(); g.add(h); g.userData.hw = h; HWG.push(h); }
 toggles.desk = DESKV;
 const HW = STD({ roughness: .5 });   // solid hardwood edge strip glued on the front edges; color follows the stain
@@ -469,8 +469,8 @@ for (const x of [DX1, DX2 - UT]) { P(x, x + UT, 0, DT - 0.1, SD, DD); hw(x, x + 
 hw(DX1, DX2, DT - .1, DT, DD); hw(DX1, DX2, DT - .28, DT - .1, DD - .06);   // desk top + apron fronts
 // long desk + hutch (Long Desk Cut Sheets): 3" torsion-box top on two 3" box legs, back board, hutch from the bottom shelf up, shelf backs
 const HI = { up: .5465, down: .2735 };   // raised hutch: bottom shelf goes up 6½", top comes down 3¼"
-function buildHutch(flush, cleat = false, high = false) { const HD = .98, D2 = 2.0, BOT = high ? 4.3 + HI.up : 4.3, SY = high ? [5.3 + HI.up, 7.12 - HI.down] : [5.3, 6.3, 7.12], TY = SY[SY.length - 1], ST = flush ? TY + .0625 : TOP;
-  P(DX1, DX2, DT, BOT, 0, .0625); gap((DX1 + DX2) / 2 - .003, (DX1 + DX2) / 2 + .003, DT, BOT, .0625, .066);   // back board, desk to bottom shelf; two pieces meeting in the middle
+function buildHutch(flush, cleat = false, high = false, noback = false) { const HD = .98, D2 = 2.0, BOT = high ? 4.3 + HI.up : 4.3, SY = high ? [5.3 + HI.up, 7.12 - HI.down] : [5.3, 6.3, 7.12], TY = SY[SY.length - 1], ST = flush ? TY + .0625 : TOP;
+  if (!noback) { P(DX1, DX2, DT, BOT, 0, .0625); gap((DX1 + DX2) / 2 - .003, (DX1 + DX2) / 2 + .003, DT, BOT, .0625, .066); }   // no-back version: wall shows behind the monitors   // back board, desk to bottom shelf; two pieces meeting in the middle
   P(DX1, DX2, BOT, BOT + .0625, 0, HD); P(DX1, DX2, BOT - .125, BOT, HD - .0625, HD);   // bottom shelf + lip
   for (const x of [DX1, DX2 - UT]) P(x, x + UT, BOT - .125, BOT, .0625, HD - .0625);   // lip returns along the ends
   hw(DX1, DX2, BOT - .125, BOT + .0625, HD);
@@ -518,7 +518,7 @@ const LOGO = new THREE.Group(); deskG.add(LOGO);
   m.rotation.x = -Math.PI / 2; m.position.set(CX, DT + .008, 1.0); LOGO.add(m);
   const t0 = cur; cur = LOGO; gap(CX - .003, CX + .003, DT, DT + .006, SGZ[0], SGZ[1]); cur = t0; }
 cur = DESKF.closed; buildDeskBase(false); cur = DESKF.open; buildDeskBase(true); cur = deskG;
-cur = DESKV.tall; buildHutch(false); cur = DESKV.flush; buildHutch(true); cur = DESKV.cleat; buildHutch(true, true); cur = DESKV.flushhi; buildHutch(true, false, true); cur = DESKV.cleathi; buildHutch(true, true, true); cur = deskG;
+cur = DESKV.tall; buildHutch(false); cur = DESKV.flush; buildHutch(true); cur = DESKV.cleat; buildHutch(true, true); cur = DESKV.flushhi; buildHutch(true, false, true); cur = DESKV.cleathi; buildHutch(true, true, true); cur = DESKV.noback; buildHutch(true, false, false, true); cur = deskG;
 // LED strip under the bottom shelf (lit in evening mode, a soft glow by day)
 const ledMat = STD({ color: 0xffffff, emissive: 0xffe2b8, emissiveIntensity: 0.0, roughness: 1 });
 const LEDS = [], LEDM = [];
@@ -1150,11 +1150,11 @@ const pick = (keys, def) => keys.find(k => params.includes(k)) || def;
 const state = {
   view: pick(Object.keys(VIEWS), 'overview'), stain: 'honey', screen: 'up',
   singer: 'off', sew: 'wall', pc: '2', closet: 'open', wall: 'vision', above: pick(['shelf', 'frames', 'pegs', 'noabove'], 'print').replace('noabove', 'none'),
-  desk: params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: params.includes('rubber') ? 'plant' : 'corn', chairs: params.includes('plychairs') ? 'ply' : 'office', bedside: 'lids', sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', logo: params.includes('walnut') ? 'walnut' : 'black', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
+  desk: params.includes('noback') ? 'noback' : params.includes('cleat') ? 'cleat' : params.includes('pillars') ? 'pillars' : 'flush', nook: params.includes('rubber') ? 'plant' : 'corn', chairs: params.includes('plychairs') ? 'ply' : 'office', bedside: 'lids', sewtop: params.includes('plysew') ? 'ply' : 'mint', dfront: params.includes('closedfront') ? 'closed' : 'open', logo: params.includes('walnut') ? 'walnut' : 'black', edge: 'ply', bedstore: params.includes('open') ? 'open' : 'closed', table: pick(['fold', 'none'], 'nook'), hallcloset: 'curtain', shelflights: 'bottom',
   time: params.includes('evening') ? 'evening' : 'day', divider: 'open' };   // room-divider curtain: folded back; E pulls it closed / open
 const CHOICES = {
   logo: { black: 'Black', walnut: 'Walnut' },
-  desk: { pillars: 'Original: pillars to ceiling', flush: 'Hutch, nothing above', cleat: 'Hutch, cleat on top, no backs' },
+  desk: { pillars: 'Original: pillars to ceiling', flush: 'Hutch, nothing above', cleat: 'Hutch, cleat on top, no backs', noback: 'Hutch, no back board' },
   sewtop: { mint: 'Mint (yours)', ply: 'Plywood' },
   table: { fold: 'Table out', nook: 'In hallway' },
   time: { day: 'Daytime', evening: 'Evening' },
