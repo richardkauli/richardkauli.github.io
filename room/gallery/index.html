@@ -475,7 +475,7 @@ function buildHutch(flush, cleat = false, high = false, noback = false) { const 
   for (const x of [DX1, DX2 - UT]) P(x, x + UT, BOT - .125, BOT, .0625, HD - .0625);   // lip returns along the ends
   hw(DX1, DX2, BOT - .125, BOT + .0625, HD);
   for (const x of UP) { P(x, x + UT, BOT + .0625, ST, 0, HD); hw(x, x + UT, BOT + .0625, ST, HD); }   // sides + dividers stand on the bottom shelf
-  for (const [a, b] of BAYS) { if (!cleat) P(a, b, BOT + .0625, ST, .0625, .125); for (const y of SY) { P(a, b, y, y + .0625, cleat ? .0625 : .125, HD); hw(a, b, y, y + .0625, HD); } }   // shelf backs + shelves
+  for (const [a, b] of BAYS) { if (!cleat && !noback) P(a, b, BOT + .0625, ST, .0625, .125); for (const y of SY) { P(a, b, y, y + .0625, noback ? 0 : cleat ? .0625 : .125, HD); hw(a, b, y, y + .0625, HD); } }   // shelf backs + shelves
   if (cleat) { P(DX1 + UT, DX2 - UT, TY, TY + .125, 0, .0625); P(DX1, DX2, TY + .0625, TY + .1875, .0625, .1875); }   // bottom of the wall cleat = underside of the top shelf, so nothing shows from below   // wall cleat hidden behind the top shelf; 1½" hutch cleat on top, against the wall (no backs)
 }
 // the desk under the hutch (same for every hutch): 3" torsion-box top on two 3" hollow legs, end caps on the top.
@@ -1154,7 +1154,7 @@ const state = {
   time: params.includes('evening') ? 'evening' : 'day', divider: 'open' };   // room-divider curtain: folded back; E pulls it closed / open
 const CHOICES = {
   logo: { black: 'Black', walnut: 'Walnut' },
-  desk: { pillars: 'Original: pillars to ceiling', flush: 'Hutch, nothing above', cleat: 'Hutch, cleat on top, no backs', noback: 'Hutch, no back board' },
+  desk: { pillars: 'Original: pillars to ceiling', flush: 'Hutch, nothing above', cleat: 'Hutch, cleat on top, no backs', noback: 'Hutch, no backs at all' },
   sewtop: { mint: 'Mint (yours)', ply: 'Plywood' },
   table: { fold: 'Table out', nook: 'In hallway' },
   time: { day: 'Daytime', evening: 'Evening' },
