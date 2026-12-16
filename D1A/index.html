@@ -134,7 +134,10 @@ html.anim #dcard.ending{transform:scale(1.04);}
   .rail{height:58px;}
   .railline,.rtick,.rdot{top:32px;}
   .rtag{font-size:9px;}
-  .endlinks{bottom:3vh;}
+  .endlinks{bottom:3vh;row-gap:6px;column-gap:18px;}
+  .endlinks a{font-size:13px;}
+  /* open "Why" list makes the card tall: shrink the orange so it all fits above the contact links */
+  .row.finale:has(.why[open]) .rmedia{height:24vw;padding:10px;}
 }
 </style>
 </head>
@@ -264,7 +267,9 @@ const activeEls=[...rowEls,dcard];
 function placeCta(){ const vh=window.innerHeight,ch=dcard.offsetHeight;
   // a bit above center, but always high enough to clear the contact links at the bottom (the Why Day One list makes the card taller)
   const linksTop=vh-parseFloat(getComputedStyle(endlinks).bottom)-endlinks.offsetHeight;
-  dcard.style.top=Math.max(12,Math.min(Math.round((vh-ch)/2-vh*0.07),Math.round(linksTop-ch-14)))+'px'; }
+  // on phones, if it still can't fit, let the top of the card (the image) slide up off-screen rather than the links covering the text
+  const minTop=matchMedia('(max-width:760px)').matches?-ch:12;
+  dcard.style.top=Math.max(minTop,Math.min(Math.round((vh-ch)/2-vh*0.07),Math.round(linksTop-ch-14)))+'px'; }
 function onScroll(){
   const vh=window.innerHeight,mid=vh*0.5;let best=-1,bd=Infinity;
   activeEls.forEach((s)=>{
